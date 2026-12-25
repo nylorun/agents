@@ -18,7 +18,7 @@ await session.input("List my open issues", { idempotencyKey: crypto.randomUUID()
 
 Secrets live in a session's vault, on its [sandbox](sandboxes.md). Your app server writes them
 on the Runtime API after the session opens and before the turn that needs them; the session, and
-the subagents and flows it runs, use them. Each session has its own vault; a key many sessions
+the subagents it runs, use them. Each session has its own vault; a key many sessions
 use is written into each. Model keys are separate: they stay in the Tenant;
 see [Models](models.md).
 
@@ -35,7 +35,7 @@ own sessions.
 | `client.secrets.get(sessionId, name)`          | `GET /v1/sessions/{id}/secrets/{name}`      | One secret's metadata.                                                                                 |
 | `client.secrets.delete(sessionId, name)`       | `DELETE /v1/sessions/{id}/secrets/{name}`   | Remove one. The next request that would have used it gets none.                                        |
 
-A subagent's or flow's session reads and writes the vault of the session whose sandbox it runs
+A subagent's session reads and writes the vault of the session whose sandbox it runs
 on. In Studio, write them on a session's **Secrets** tab: it lists each slot its version
 declares, and **Set value** asks only for the value. From a terminal,
 `nylorun sessions secrets put <session> <name>` reads a slot's value from standard input, never
@@ -223,7 +223,7 @@ for (const entry of coverage.entries) console.log(entry.status, entry.name, entr
 
 `POST /v1/tenant/credential-coverage` with `{ agent, session }` (the Management API, Host
 feature `credential-coverage`) answers one entry per remote MCP server the version declares,
-its subagents' and a flow's agents' included. `agent` is `name` or `name@n`.
+its subagents' included. `agent` is `name` or `name@n`.
 
 | `status`  | A session would                                                                                       |
 | --------- | ----------------------------------------------------------------------------------------------------- |

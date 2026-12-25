@@ -10,7 +10,7 @@
  * Runtime refuses takes the files it stored with it (`discardFiles`).
  */
 import type { MessagePart } from "@nylorun/core/contracts";
-import { commandKey } from "../core/flow-host.js";
+import { commandKey } from "../core/command-key.js";
 import { extensionFor, normalizeContentType } from "@nylorun/core/contracts";
 import { deleteArtifact, uploadArtifact, type ArtifactAccess } from "../artifacts/service.js";
 import type { TenantContext } from "../tenant/context.js";

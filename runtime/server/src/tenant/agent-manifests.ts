@@ -69,7 +69,7 @@ import {
   codeToolRefusal,
   harnessIdOf,
   httpToolRefusal,
-  isWorkflowHarness,
+  flowRefusal,
   loopManifestOf,
   lowerManifestV9Checked,
   removedBuiltinRefusal,
@@ -240,16 +240,6 @@ function warningsOf(ctx: TenantContext, manifest: AgentManifestV8): AgentManifes
 }
 
 /**
- * Why the Runtime refuses `manifest` as a new version: its harness section is a flow
- * (`kind: "workflow"`, from JSON or a folder with `flow.json` at its root), which runs only as a
- * tool an agent calls. Undefined for any other manifest.
- */
-export function flowRefusal(manifest: Pick<AgentManifestV8, "name" | "harness">): string | undefined {
-  if (!isWorkflowHarness(manifest.harness)) return undefined;
-  return `Agent manifest ${manifest.name} is a flow (its harness section has kind: "workflow"), and a flow runs only as a tool an agent calls, never as an Agent's own manifest. Call it from an agent: make it a subagent whose body is the flow (a harness.tools entry whose agent is the flow; .subagents(flow) in TypeScript; agents/<id>/flow.json, or agents/<id>.md with flow: ./<id>.flow.json, in a folder), and save that agent.`;
-}
-
-/**
  * Every reason the Runtime would refuse `manifest` now, apart from the gaps between its sections:
  * its harness section's own checks and its runtime section's (the Tenant's limits, its files).
  */
@@ -258,6 +248,8 @@ async function errorsOf(
   manifest: AgentManifestV8,
 ): Promise<{
   errors: string[];
+  /** Why it is refused for a flow, its own or a subagent's. */
+  flow?: string;
   http?: string;
   virtual?: string;
   builtin?: RemovedBuiltinRefusal;
@@ -267,6 +259,8 @@ async function errorsOf(
 }> {
   const loop = loopManifestOf(manifest);
   const errors: string[] = [];
+  const flow = flowRefusal(loop);
+  if (flow) errors.push(flow);
   // HTTP tools are no longer supported: an API is reached through a remote MCP server.
   const http = httpToolRefusal(loop);
   if (http) errors.push(http);
@@ -308,6 +302,7 @@ async function errorsOf(
     );
   return {
     errors,
+    ...(flow === undefined ? {} : { flow }),
     ...(http === undefined ? {} : { http }),
     ...(virtual === undefined ? {} : { virtual }),
     ...(builtin === undefined ? {} : { builtin }),
@@ -384,9 +379,6 @@ async function saveManifest(
       );
     const unchanged = latest?.hash === hash;
     const to = unchanged ? latest!.version : (latest?.version ?? 0) + 1;
-    // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`): no new version
-    // may make one an Agent's own manifest. Versions saved before stay as they are.
-    const flow = unchanged ? undefined : flowRefusal(manifest);
     // A folder whose manifest is unchanged keeps the latest version, and with it that version's source.
     const notes =
       folder === undefined
@@ -417,7 +409,7 @@ async function saveManifest(
           ...(document === undefined ? {} : { document }),
         };
     if (options.dryRun) {
-      const errors = [...(flow === undefined ? [] : [flow]), ...gaps, ...checked.errors];
+      const errors = [...gaps, ...checked.errors];
       return {
         name,
         from: latest?.version ?? null,
@@ -433,7 +425,7 @@ async function saveManifest(
         ...(document === undefined ? {} : { manifest, document }),
       };
     }
-    if (flow !== undefined) fail(400, flow, { code: "manifest_is_flow" });
+    if (checked.flow !== undefined) fail(400, checked.flow, { code: "flows_removed" });
     if (checked.http !== undefined) fail(400, checked.http, { code: "http_tools_removed" });
     if (checked.virtual !== undefined) fail(400, checked.virtual, { code: VIRTUAL_KIND_REMOVED });
     if (checked.builtin !== undefined)

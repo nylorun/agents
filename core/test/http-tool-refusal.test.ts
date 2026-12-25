@@ -1,6 +1,6 @@
 /**
- * HTTP tools are no longer supported: a definition with an HTTP tool, an HTTP stage or an HTTP
- * verifier, at any depth, is refused at save (`httpToolRefusal`), while a manifest saved before
+ * HTTP tools are no longer supported: a definition with an HTTP tool, its own or that of an
+ * agent it uses as a tool, is refused at save (`httpToolRefusal`), while a manifest saved before
  * still parses, so a pinned version and its sessions still read.
  */
 import { describe, expect, it } from "vitest";
@@ -34,30 +34,18 @@ describe("httpToolRefusal", () => {
     expect(httpToolRefusal(support)).toMatch(/^HTTP tools are no longer supported: serve tool 'lookup' from a remote MCP server, instead of the HTTP tool of agent 'helper'/);
   });
 
-  it("refuses a flow's HTTP stage and a Loop's HTTP verifier, and the agents a flow embeds", () => {
-    const stage = flow({ chain: [{ agent: "writer" }, { tool: { name: "publish", inputSchema: { type: "object" }, http: http("publish") } }] });
-    expect(httpToolRefusal(stage)).toMatch(
-      /^HTTP tools are no longer supported: serve tool 'publish' from a remote MCP server and call it from an agent, instead of the HTTP stage in the flow of 'pipeline'/,
-    );
-    const verifier = flow({ loop: { run: { agent: "writer" }, verify: { http: http("check") }, max: 2 } });
-    expect(httpToolRefusal(verifier)).toMatch(/^HTTP tools are no longer supported: judge each attempt of the Loop with a verifier agent/);
-    const embedded = flow({ agent: "writer" }, { writer: agent("writer", { tools: [httpTool("now")] }) });
-    expect(httpToolsOf(embedded)).toEqual([{ name: "now", owner: "writer", kind: "tool" }]);
-  });
-
   it("names the first and counts the rest", () => {
     const support = agent("support", { tools: [httpTool("refund"), httpTool("lookup"), httpTool("cancel")] });
     expect(httpToolRefusal(support)).toContain("(and 2 more)");
     expect(httpToolsOf(support).map((item) => item.name)).toEqual(["refund", "lookup", "cancel"]);
   });
 
-  it("finds none in a definition with MCP servers, agents used as tools and verifier agents", () => {
+  it("finds none in a definition with MCP servers, and agents used as tools", () => {
     const support = agent("support", {
       mcpServers: { orders: { name: "orders", type: "streamable-http", url: "https://orders.example.com/mcp" } },
       tools: [{ name: "helper", inputSchema: { type: "object" }, agent: agent("helper") }],
     });
     expect(httpToolRefusal(support)).toBeUndefined();
-    expect(httpToolRefusal(flow({ loop: { run: { agent: "writer" }, verify: { agent: "editor" }, max: 2 } }, { writer: agent("writer"), editor: agent("editor") }))).toBeUndefined();
   });
 });
 

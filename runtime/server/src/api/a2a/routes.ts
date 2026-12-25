@@ -43,7 +43,7 @@ import {
   type LiveEvent,
   type SessionCommand,
 } from "@nylorun/core/contracts";
-import { commandKey } from "../../core/flow-host.js";
+import { commandKey } from "../../core/command-key.js";
 import { contentTypeFor } from "@nylorun/core/contracts";
 import {
   discardFiles,
@@ -601,7 +601,7 @@ async function sendMessage(
   const { task } = await ownedTask(caller, taskId, send.historyLength);
   // A new message that asked to steer (`a2a-steer`) is told what applied: `steered`
   // when it waited marked `steer` behind a running turn, which takes it before its next step
-  //; `queued` when it started a turn, or waits as an ordinary queued message (a workflow).
+  //; `queued` when it started a turn, or waits as an ordinary queued message.
   // A steer the turn doesn't take after all (past its last step) starts the next turn.
   if (send.delivery === "steer" && send.taskId === undefined)
     return {

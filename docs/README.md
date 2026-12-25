@@ -9,7 +9,7 @@ versioned with the code it describes. Start with the [Quickstart](./quickstart.m
 | --- | --- |
 | Get started | [Quickstart](./quickstart.md) · [Concepts](./concepts.md) · [Your project](./project.md) |
 | [Build](./build/README.md): define | [Agent manifests](./build/agent-manifests.md) · [Agent builder](./build/agent.md) · [Instructions](./build/instructions.md) · [Tools](./build/tools.md) · [MCP](./build/mcp.md) · [Skills](./build/skills.md) · [Plugins](./build/plugins.md) |
-| Build: compose | [Subagents](./build/subagents.md) · [Flows](./build/flows.md) · [Pipe](./build/pipe.md) · [Switch](./build/switch.md) · [Parallel](./build/parallel.md) · [Map](./build/map.md) · [Loop](./build/loop.md) |
+| Build: compose | [Subagents](./build/subagents.md) |
 | Build: harnesses | [Bring your own harness](./build/harness.md) · [Harness API](./build/harness-api.md) · [Examples](./build/examples.md) |
 | Run: on this computer | [Run on this computer](./run/local.md) |
 | [Run](./run/README.md): configure | [Local Tenants](./run/tenants.md) · [Models](./run/models.md) · [Tool policy](./run/tool-policy.md) · [Runtime limits](./run/limits.md) · [CLI](./run/cli.md) |

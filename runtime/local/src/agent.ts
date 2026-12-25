@@ -69,7 +69,6 @@ export async function loadAgent(folder: string, files?: Files): Promise<LocalAge
     throw new LocalError(400, problems.map(({ file, line, message }) => `${file ?? "AGENT.md"}${line ? `:${line}` : ""}: ${message}`).join("\n"));
   const { harness } = manifest;
   const needs = [
-    ...("root" in harness ? ["flows"] : []),
     ...("memory" in harness && harness.memory ? ["memory"] : []),
     ...("programmaticTools" in harness && harness.programmaticTools ? ["programmaticTools"] : []),
     ...(manifest.runtime?.triggers ? ["triggers"] : []),

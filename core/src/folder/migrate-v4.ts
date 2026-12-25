@@ -8,13 +8,12 @@
  *   (its HTTP tools and Runtime plugin tools, or `[]`), and `skills` and `mcpServers` when the
  *   library holds more than it had. Its `plugins:` and `mcpServers.nylorun` go: a file inherits
  *   the root's.
- * - Its `tools/`, `skills/` and `mcp.json` servers move to the root's; one the root already has, with
- *   the same bytes, is dropped. Under a root driven by a model loop, a tool that moves up joins the
- *   root's `disallowedTools`, so the root gains none.
- * - `output.schema.json` → `agents/<id>.schema.json`; `flow.json` → `agents/<id>.flow.json`.
+ * - Its `tools/` move to the root's and join the root's `disallowedTools`, so the root gains none. A
+ *   tool, skill or server the root already has, with the same bytes, is dropped.
+ * - `output.schema.json` → `agents/<id>.schema.json`.
  *
  * It stops, naming why, on what it can't keep: a name the root holds with other bytes, a skill or
- * server that would join a root driven by a model loop, instructions/, or any other file.
+ * server the root would gain, instructions/, or any other file.
  */
 import { isMap, isSeq, parseDocument, YAMLSeq } from "yaml";
 import { RUNTIME_SERVER } from "../plugins/index.js";
@@ -73,7 +72,6 @@ const flowList = (items: readonly string[]) => {
 /** Plans the migration of a format 3 folder to format 4. */
 export function folderV4Plan(input: FolderV4Input): FolderV4Plan {
   const sha = new Map(input.entries.map((entry) => [entry.path, entry.sha256]));
-  const flowRoot = sha.has("flow.json");
   const rootText = input.text("AGENT.md");
   const root = rootText === undefined ? undefined : split(rootText);
   if (!root) return { ok: false, reason: "AGENT.md has no frontmatter" };
@@ -88,9 +86,8 @@ export function folderV4Plan(input: FolderV4Input): FolderV4Plan {
     const text = input.text("mcp.json");
     if (text === undefined) return {} as Record<string, unknown>;
     const value = JSON.parse(text) as { mcpServers?: Record<string, unknown> };
-    return isObject(value.mcpServers) ? { ...value.mcpServers } : {};
+    return isObject(value.mcpServers) ? value.mcpServers : {};
   })();
-  const rootMcpBefore = JSON.stringify(rootServers);
   const rootDenied: string[] = [];
 
   for (const id of ids) {
@@ -98,13 +95,12 @@ export function folderV4Plan(input: FolderV4Input): FolderV4Plan {
     const own = [...sha.keys()].filter((path) => path.startsWith(prefix)).map((path) => path.slice(prefix.length));
     const where = (path: string) => `${prefix}${path}`;
     if (sha.has(`agents/${id}.md`)) return { ok: false, reason: `agents/${id}.md already exists beside ${prefix}` };
-    const flow = own.includes("flow.json");
     for (const path of own) {
-      if (path === "AGENT.md" || path === "output.schema.json" || (flow && path === "flow.json") || /^tools\/[^/]+\.json$/.test(path) || /^skills\//.test(path) || path === "mcp.json") continue;
+      if (path === "AGENT.md" || path === "output.schema.json" || /^tools\/[^/]+\.json$/.test(path) || /^skills\//.test(path) || path === "mcp.json") continue;
       return {
         ok: false,
         reason: `${where(path)} has no place in agent-folder/4, which writes a subagent as one file: ${
-          path.startsWith("instructions/") ? "join its instructions into the body of AGENT.md" : path.startsWith("agents/") ? "move a subagent driven by a flow's stages beside it by hand" : "move or remove it"
+          path.startsWith("instructions/") ? "join its instructions into the body of AGENT.md" : "move or remove it"
         } first`,
       };
     }
@@ -115,9 +111,9 @@ export function folderV4Plan(input: FolderV4Input): FolderV4Plan {
       if (there !== undefined) return { ok: false, reason: `${where(path)} and the root's ${path} differ: a library has one tool of a name. Rename one first` };
       library.set(path, sha.get(where(path))!);
       moves.push([where(path), path]);
-      if (!flowRoot) rootDenied.push(path.slice("tools/".length, -".json".length));
+      rootDenied.push(path.slice("tools/".length, -".json".length));
     }
-    // Skills: into the root's skills/, which a root driven by a model loop would gain.
+    // Skills: into the root's skills/, which the root would gain.
     const skillNames = [...new Set(own.filter((item) => item.startsWith("skills/")).map((item) => item.split("/")[1]!))];
     for (const name of skillNames) {
       const mine = own.filter((item) => item.startsWith(`skills/${name}/`));
@@ -125,12 +121,7 @@ export function folderV4Plan(input: FolderV4Input): FolderV4Plan {
       const same = theirs.length === mine.length && mine.every((path) => library.get(path) === sha.get(where(path)));
       if (same) continue;
       if (theirs.length > 0) return { ok: false, reason: `${prefix}skills/${name}/ and the root's skills/${name}/ differ: a library has one skill of a name. Rename one first` };
-      if (!flowRoot)
-        return { ok: false, reason: `${prefix}skills/${name}/ would join the root's skills, and the root agent would gain it: agent-folder/4 has no skill only a subagent sees. Keep this folder on agent-folder/3, or move the skill to the root first` };
-      for (const path of mine) {
-        library.set(path, sha.get(where(path))!);
-        moves.push([where(path), path]);
-      }
+      return { ok: false, reason: `${prefix}skills/${name}/ would join the root's skills, and the root agent would gain it: agent-folder/4 has no skill only a subagent sees. Keep this folder on agent-folder/3, or move the skill to the root first` };
     }
     // Servers: into the root's mcp.json, likewise.
     if (own.includes("mcp.json")) {
@@ -141,9 +132,7 @@ export function folderV4Plan(input: FolderV4Input): FolderV4Plan {
             return { ok: false, reason: `${prefix}mcp.json and the root's mcp.json declare ${key} differently: a library has one server of a name. Rename one first` };
           continue;
         }
-        if (!flowRoot)
-          return { ok: false, reason: `${prefix}mcp.json's ${key} would join the root's servers, and the root agent would gain it: agent-folder/4 has no server only a subagent sees. Keep this folder on agent-folder/3, or move the server to the root first` };
-        rootServers[key] = server;
+        return { ok: false, reason: `${prefix}mcp.json's ${key} would join the root's servers, and the root agent would gain it: agent-folder/4 has no server only a subagent sees. Keep this folder on agent-folder/3, or move the server to the root first` };
       }
     }
 
@@ -158,25 +147,20 @@ export function folderV4Plan(input: FolderV4Input): FolderV4Plan {
       doc.deleteIn(["mcpServers", RUNTIME_SERVER]);
       if ((doc.get("mcpServers") as { items: unknown[] }).items.length === 0) doc.delete("mcpServers");
     }
-    if (flow) {
-      doc.set("flow", `./${id}.flow.json`);
-      moves.push([where("flow.json"), `agents/${id}.flow.json`]);
-    } else {
-      const had = input.subagents.get(id);
-      if (!had) return { ok: false, reason: `${prefix} did not compile as a subagent` };
-      doc.set("tools", flowList([...had.tools, ...had.pluginTools]));
-      if ([...library.keys()].some((path) => path.startsWith("skills/") || path.startsWith("plugins/"))) {
-        doc.delete("skills");
-        doc.set("skills", flowList(had.skills));
-      } else if (isMap(doc.get("skills")) || isSeq(doc.get("skills"))) doc.delete("skills");
-      const anyServers = Object.keys(rootServers).length > 0 || [...library.keys()].some((path) => path.startsWith("plugins/"));
-      if (anyServers) {
-        const settings = isObject(data.mcpServers) ? data.mcpServers : {};
-        const kept: Record<string, unknown> = {};
-        for (const key of had.servers) kept[key] = isObject(settings[key]) ? settings[key] : {};
-        doc.delete("mcpServers");
-        doc.set("mcpServers", doc.createNode(kept));
-      }
+    const had = input.subagents.get(id);
+    if (!had) return { ok: false, reason: `${prefix} did not compile as a subagent` };
+    doc.set("tools", flowList([...had.tools, ...had.pluginTools]));
+    if ([...library.keys()].some((path) => path.startsWith("skills/") || path.startsWith("plugins/"))) {
+      doc.delete("skills");
+      doc.set("skills", flowList(had.skills));
+    } else if (isMap(doc.get("skills")) || isSeq(doc.get("skills"))) doc.delete("skills");
+    const anyServers = Object.keys(rootServers).length > 0 || [...library.keys()].some((path) => path.startsWith("plugins/"));
+    if (anyServers) {
+      const settings = isObject(data.mcpServers) ? data.mcpServers : {};
+      const kept: Record<string, unknown> = {};
+      for (const key of had.servers) kept[key] = isObject(settings[key]) ? settings[key] : {};
+      doc.delete("mcpServers");
+      doc.set("mcpServers", doc.createNode(kept));
     }
     if (data.outputSchema !== undefined) {
       const value = String(data.outputSchema);
@@ -206,10 +190,5 @@ export function folderV4Plan(input: FolderV4Input): FolderV4Plan {
     }
   }
   writes.set("AGENT.md", join(root, front));
-  if (JSON.stringify(rootServers) !== rootMcpBefore) {
-    const text = input.text("mcp.json");
-    const value = text === undefined ? {} : (JSON.parse(text) as Record<string, unknown>);
-    writes.set("mcp.json", `${JSON.stringify({ ...value, mcpServers: rootServers }, null, 2)}\n`);
-  }
   return { ok: true, writes, moves, deletes };
 }

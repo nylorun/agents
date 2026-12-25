@@ -1,7 +1,7 @@
 /**
  * `nylorun sessions sandbox` and `nylorun sessions secrets` (protocol 21): each session's own
  * sandbox (a computer with its `/workspace` disk, its disk versions and one vault of secrets),
- * which its subagents and flows share and which is deleted with the session. Through the Runtime
+ * which its subagents share and which is deleted with the session. Through the Runtime
  * API of the installation `target.ts` picks: read it, change its computer, stop or reset it, keep
  * and restore versions of its disk, read its events, and write its secrets. A secret's value comes
  * from a file or standard input, never from the command line, and no command reads one back. None
@@ -24,8 +24,8 @@ import {
 
 export const sandboxUsage = `nylorun sessions sandbox <command>
 
-A session's own sandbox (its computer, /workspace disk and disk versions; its subagents and
-flows run on it too), by session id:
+A session's own sandbox (its computer, /workspace disk and disk versions; its subagents
+run on it too), by session id:
   get <session>                       its settings, state, sessions and disk, as JSON
   computer <session> <computer.json|-> | --clear
                                       change the session's own computer settings (network,

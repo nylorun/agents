@@ -73,8 +73,7 @@ function sandboxVerbMoved(verb: string): string {
 /** The harness that runs a manifest's loop, as the list prints it. */
 function harnessOf(view: AgentManifestView): string {
   const { harness } = view.manifest;
-  const id = harness.id ?? "nylorun";
-  return "kind" in harness && harness.kind === "workflow" ? `${id} (flow)` : id;
+  return harness.id ?? "nylorun";
 }
 
 async function list(deps: StackDeps, args: readonly string[]): Promise<number> {

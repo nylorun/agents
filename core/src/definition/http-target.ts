@@ -1,6 +1,5 @@
 /**
- * HTTP targets in a manifest: an agent's tool with `http`, a flow's tool stage with `http`, and
- * a Loop's HTTP verifier (`verify: { http }`). The Runtime no longer runs them: an API is reached
+ * HTTP targets in a manifest: an agent's tool with `http`. The Runtime no longer runs them: an API is reached
  * through a remote MCP server, or by a skill that calls it from the sandbox. So
  * `PUT /v1/agent-manifests/{name}` refuses a definition with one (`400 http_tools_removed`), the
  * SDK refuses it before sending, and an agent folder's `tools/<name>.json` is an error.
@@ -13,7 +12,7 @@ import type { ApprovalMode, HttpToolMethod, HttpToolTarget } from "../types/mani
 import type { JsonObject } from "../types/shared.js";
 import type { AgentManifest } from "../types/manifest.js";
 import type { WorkflowManifest } from "../types/workflow.js";
-import { forEachFlowNode } from "./flow/paths.js";
+import { isWorkflowManifest } from "./flow-removed.js";
 
 export const HTTP_TOOL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const satisfies readonly HttpToolMethod[];
 /** The methods that sent the input as a JSON body; the others sent it as the query string. */
@@ -57,29 +56,21 @@ export function httpToolRemoved(name: string): string {
 
 /** One HTTP target of a definition, and the definition that declares it. */
 export interface HttpToolUse {
-  /** The tool's name, a flow stage's tool name, or `verify` for a Loop's HTTP verifier. */
+  /** The tool's name. */
   readonly name: string;
-  /** The agent or flow agent that declares it. */
+  /** The agent that declares it. */
   readonly owner: string;
-  readonly kind: "tool" | "stage" | "verify";
 }
 
 /**
- * Every HTTP target of a definition document: its agents' tools, its flows' tool stages and Loop
- * verifiers, and those of the agents it embeds or uses as tools, at any depth.
+ * Every HTTP target of a definition document: its tools, and those of the agents it uses as
+ * tools. A flow's are not looked for: `flowRefusal` refuses it whole.
  */
 export function httpToolsOf(manifest: AgentManifest | WorkflowManifest, into: HttpToolUse[] = []): HttpToolUse[] {
-  if ("kind" in manifest && manifest.kind === "workflow") {
-    forEachFlowNode(manifest.root, ({ node, role }) => {
-      if ("http" in node) into.push({ name: "verify", owner: manifest.id, kind: role === "verify" ? "verify" : "stage" });
-      else if ("tool" in node && node.tool.http !== undefined) into.push({ name: node.tool.name, owner: manifest.id, kind: "stage" });
-    });
-    for (const agent of Object.values(manifest.agents)) httpToolsOf(agent, into);
-    return into;
-  }
-  for (const tool of (manifest as AgentManifest).tools ?? []) {
-    if (tool.agent !== undefined) httpToolsOf(tool.agent as AgentManifest | WorkflowManifest, into);
-    else if (tool.http !== undefined) into.push({ name: tool.name, owner: manifest.id, kind: "tool" });
+  if (isWorkflowManifest(manifest)) return into;
+  for (const tool of manifest.tools ?? []) {
+    if (tool.agent !== undefined) httpToolsOf(tool.agent, into);
+    else if (tool.http !== undefined) into.push({ name: tool.name, owner: manifest.id });
   }
   return into;
 }
@@ -89,13 +80,7 @@ export function httpToolRefusal(manifest: AgentManifest | WorkflowManifest): str
   const [first, ...rest] = httpToolsOf(manifest);
   if (!first) return undefined;
   const more = rest.length === 0 ? "" : ` (and ${rest.length} more)`;
-  const what =
-    first.kind === "verify"
-      ? `judge each attempt of the Loop with a verifier agent instead of the HTTP verifier in the flow of '${first.owner}'`
-      : first.kind === "stage"
-        ? `serve tool '${first.name}' from a remote MCP server and call it from an agent, instead of the HTTP stage in the flow of '${first.owner}'`
-        : `serve tool '${first.name}' from a remote MCP server, instead of the HTTP tool of agent '${first.owner}'`;
-  return `HTTP tools are no longer supported: ${what}${more}. See MIGRATION.md.`;
+  return `HTTP tools are no longer supported: serve tool '${first.name}' from a remote MCP server, instead of the HTTP tool of agent '${first.owner}'${more}. See MIGRATION.md.`;
 }
 
 // What a stored target's `http` must be to parse, kept as it was when such targets were saved.

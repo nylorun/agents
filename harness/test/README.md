@@ -7,7 +7,6 @@
 - `fixtures.ts`: the fixtures the suites share: `objectSchema`, `testAgent`, `tool`, `execution`, `model`, `toolCalls`, `expectBuildError`, `turn`, `addPart`, `toolSet`, `engineConfig`.
 - `run-agent.ts`: `runAgent(agent, options)`, which calls `run` with `bindingFromAgent` for a suite.
 - `api/`: `harness.test.ts`, `declared-engine.test.ts` and `engine-parity.test.ts`, for a harness over a test Harness API channel.
-- `flow/`: `subagents.test.ts`, for a flow agent used as a tool, which the durable engine asks the host for as one `agent` effect.
 - `fixtures/`: `compaction-eval.json` and `engine-prompt.json`, the evaluation scenarios and prompts two suites read.
 - `types/`: `usage.ts`, checked through its `tsconfig.json` by `npm run test:types`.
 - `*.test.ts` at the folder's root: one suite per part of the engine.
@@ -15,7 +14,7 @@
 ## Rules
 
 - `npm test` is `vitest run` from the package (`package.json`).
-- A suite for the Harness API sits in `api/`, and one for flow agents used as tools in `flow/`; every other suite sits in the folder's root.
+- A suite for the Harness API sits in `api/`; every other suite sits in the folder's root.
 - `test/types/` is checked with `noEmit`, so it emits nothing (`test/types/tsconfig.json`); `npm run test:types` runs it.
 
 ## Side effects

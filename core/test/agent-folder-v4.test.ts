@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { compileAgentFolder, folderTextPaths, type AgentFolderDiagnostic, type AgentFolderEntry } from "../src/folder/index.js";
+import { FLOW_REMOVED } from "../src/define.js";
 
 /** agent-folder/4: a subagent is one file, drawing on the manifest's library. */
 
@@ -181,45 +182,21 @@ describe("agent-folder/4: subagent files", () => {
   });
 });
 
-describe("agent-folder/4: flows", () => {
-  const STAGES = {
-    "agents/triage.md": md("name: triage\ndescription: Triage.\n", "Triage.\n"),
-    "agents/writer.md": md("name: writer\ndescription: Writes.\nskills: [brief]\n", "Write.\n"),
-    "agents/editor.md": md("name: editor\ndescription: Edits.\nskills: []\nmcpServers: {}\n", "Edit.\n"),
-    "agents/research.md": md("name: research\ndescription: Researches, then writes.\nflow: ./research.flow.json\n"),
-    "agents/research.flow.json": JSON.stringify({ chain: [{ agent: "writer" }, { agent: "editor" }] }),
-    "skills/brief/SKILL.md": md("name: brief\ndescription: How to write a brief.\n", "Write it well.\n"),
-    "mcp.json": JSON.stringify({ mcpServers: { wiki: { type: "streamable-http", url: "https://wiki.example.com/mcp" } } }),
-  };
-
-  it("lets a root driven by a flow hold the library its stages draw on", () => {
-    const result = compile({
-      "AGENT.md": md("name: brief\ndescription: Writes a brief.\nformat: agent-folder/4\n"),
-      "runtime.json": JSON.stringify({ kind: "pod" }),
-      "flow.json": JSON.stringify({ chain: [{ agent: "triage" }, { agent: "research" }] }),
-      ...STAGES,
+describe("agent-folder/4: flows are removed", () => {
+  it("refuses flow.json, a subagent's flow file and the flow key, each at its place", () => {
+    const { manifest, diagnostics } = compile({
+      "AGENT.md": md("name: brief\ndescription: Writes a brief.\nformat: agent-folder/4\n", "Write a brief.\n"),
+      "flow.json": "{}",
+      "agents/research.md": md("name: research\ndescription: Researches.\nflow: ./research.flow.json\n", "Research.\n"),
+      "agents/research.flow.json": "{}",
     });
-    expect(errors(result.diagnostics)).toEqual([]);
-    const harness = result.manifest!.harness as { kind: string; agents: Record<string, Record<string, unknown>> };
-    expect(harness.kind).toBe("workflow");
-    // writer is a stage of research's sub-flow, embedded where that flow names it.
-    const writer = (harness.agents.research as { agents: Record<string, Record<string, unknown>> }).agents.writer!;
-    expect(Object.keys(writer.skills as object)).toEqual(["brief"]);
-    expect(Object.keys(writer.mcpServers as object)).toEqual(["wiki"]);
-    const editor = (harness.agents.research as { agents: Record<string, Record<string, unknown>> }).agents.editor!;
-    expect(editor.skills).toBeUndefined();
-    expect(editor.mcpServers).toBeUndefined();
-    expect(Object.keys(harness.agents.triage!.mcpServers as object)).toEqual(["wiki"]);
-  });
-
-  it("offers a subagent driven by a flow to a root driven by a model loop", () => {
-    const result = compile({
-      "AGENT.md": ROOT(4),
-      ...LIBRARY,
-      ...STAGES,
-    });
-    expect(errors(result.diagnostics)).toEqual([]);
-    const tools = (result.manifest!.harness as { tools: { name: string; agent?: { kind?: string } }[] }).tools;
-    expect(tools.find((item) => item.name === "research")!.agent!.kind).toBe("workflow");
+    expect(manifest).toBeUndefined();
+    const removed = diagnostics.filter((item) => item.code === "flow_removed");
+    expect(removed.map((item) => [item.file, item.line])).toEqual([
+      ["agents/research.flow.json", undefined],
+      ["agents/research.md", 4],
+      ["flow.json", undefined],
+    ]);
+    for (const item of removed) expect(item.message).toContain(FLOW_REMOVED);
   });
 });

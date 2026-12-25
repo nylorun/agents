@@ -197,7 +197,7 @@ stored the first time.
 ## Files in the sandbox
 
 A session whose agent version runs a sandbox (kind `pod`) works on its sandbox's `/workspace`
-disk: a volume its subagents and flows share, which the sandbox tools (`bash`, `read`, `write`,
+disk: a volume its subagents share, which the sandbox tools (`bash`, `read`, `write`,
 `edit`, `grep`, `glob`) read and write. It lasts as long as the session (kept across stops), and
 nothing on it is a file of the API until the agent shares it:
 

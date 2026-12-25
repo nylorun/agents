@@ -14,7 +14,7 @@ describe("nylorun migrate pod", () => {
     await writeFile(join(dir, "agents", "support", "runtime.json"), runtime);
     await writeFile(join(dir, "agents", "support", "agents", "helper", "runtime.json"), '{ "kind":"virtual" }');
     await writeFile(join(dir, "manifest.json"), JSON.stringify({ manifestSchemaVersion: 8, name: "a", harness: {}, runtime: { kind: "virtual" } }));
-    await writeFile(join(dir, "flow.json"), JSON.stringify({ kind: "workflow", note: "virtual" }));
+    await writeFile(join(dir, "notes.json"), JSON.stringify({ kind: "note", note: "virtual" }));
     await writeFile(join(dir, "node_modules", "dep", "runtime.json"), '{ "kind": "virtual" }');
     await writeFile(join(dir, "src", "main.ts"), 'await save({ agent, runtime: { kind: "virtual" } });\n');
     const deps = Object.assign(testDeps(await temporaryHome()), { cwd: dir });
@@ -24,7 +24,7 @@ describe("nylorun migrate pod", () => {
     expect(await readFile(join(dir, "agents", "support", "agents", "helper", "runtime.json"), "utf8")).toBe('{ "kind":"pod" }');
     expect(JSON.parse(await readFile(join(dir, "manifest.json"), "utf8")).runtime).toEqual({ kind: "pod" });
     // What names no runtime kind, and dependencies, stay as they are.
-    expect(JSON.parse(await readFile(join(dir, "flow.json"), "utf8"))).toEqual({ kind: "workflow", note: "virtual" });
+    expect(JSON.parse(await readFile(join(dir, "notes.json"), "utf8"))).toEqual({ kind: "note", note: "virtual" });
     expect(await readFile(join(dir, "node_modules", "dep", "runtime.json"), "utf8")).toBe('{ "kind": "virtual" }');
     expect(deps.lines).toEqual([
       `Rewrote ${join("agents", "support", "agents", "helper", "runtime.json")}: kind pod.`,

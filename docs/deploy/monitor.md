@@ -243,7 +243,7 @@ do {
 | `settings.changed`                                               | A Tenant setting is replaced, such as `limits.config`, `environments.config` (the sandbox settings), or `model`. | `key`, never the value; `provider` and `model` for `model`  |
 | `credential.created`, `credential.rotated`, `credential.deleted` | A session's secret is written, replaced, or deleted; setting or choosing the model rotates its credential.       | `vaultId`, `credentialId`, `target`, `outcome`              |
 | `credential.used`                                                | A gate asks for a credential for a session's MCP server, approved or refused.                                    | `vaultId`, `credentialId`, `sessionId`, `target`, `outcome` |
-| `session.deleted`                                                | A session is deleted with its history, with the sessions of flows it opened, and its sandbox.                     | `sessionId`, `linked`, `sandboxDeleted`                     |
+| `session.deleted`                                                | A session is deleted with its history and its sandbox.                     | `sessionId`, `linked`, `sandboxDeleted`                     |
 | `studio.signed_in`                                               | A person signs in to Studio.                                                                                     | `method`, `subject` when there is one                       |
 
 Every event names who acted (`principal`), taken from the request's credential: a key's name,

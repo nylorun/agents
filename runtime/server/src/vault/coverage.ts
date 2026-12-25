@@ -1,13 +1,12 @@
 /**
  * What an agent asks of a session's vaults (`POST /v1/tenant/credential-coverage`): each remote
- * MCP server of the agent, the agents it uses as tools and the agents of a flow.
+ * MCP server of the agent and the agents it uses as tools.
  * `VaultService.coverage` decides what a session would send for each, as `authorize` decides it
  * for a call. An HTTP tool, which a manifest saved before may declare, is not listed: HTTP tools
  * are no longer supported, and their calls send nothing.
  */
 import {
   delegatesOf,
-  flowDelegatesOf,
   isWorkflowManifest,
   type AgentManifest,
   type WorkflowManifest,
@@ -27,8 +26,8 @@ export interface CredentialNeed {
 }
 
 /**
- * The manifest's needs: its own agent's, then each agent it uses as a tool, then a flow's
- * agents (nested flow agents too). Repeats are dropped.
+ * The manifest's needs: its own agent's, then each agent it uses as a tool. Repeats are dropped. A
+ * flow, read from a manifest saved before flows were removed, never runs and needs none.
  */
 export function credentialNeeds(manifest: AgentManifest | WorkflowManifest): CredentialNeed[] {
   const needs = new Map<string, CredentialNeed>();
@@ -42,17 +41,8 @@ export function credentialNeeds(manifest: AgentManifest | WorkflowManifest): Cre
     for (const server of Object.values(manifest.mcpServers ?? {}))
       add({ kind: "mcp", ...owner(agentId), name: server.name, serverName: server.name, url: server.url });
     for (const child of delegatesOf(manifest)) agent(child.manifest, child.manifest.id);
-    for (const child of flowDelegatesOf(manifest)) flow(child.manifest);
   };
 
-  const flow = (manifest: WorkflowManifest): void => {
-    for (const [id, embedded] of Object.entries(manifest.agents)) {
-      if (isWorkflowManifest(embedded as WorkflowManifest)) flow(embedded as WorkflowManifest);
-      else agent(embedded as AgentManifest, id);
-    }
-  };
-
-  if (isWorkflowManifest(manifest as WorkflowManifest)) flow(manifest as WorkflowManifest);
-  else agent(manifest as AgentManifest);
+  if (!isWorkflowManifest(manifest)) agent(manifest);
   return [...needs.values()];
 }

@@ -5,8 +5,7 @@
  * <kind>.json`; the build writes them to `dist/schemas/agent-folder/`, exported as
  * `@nylorun/core/schemas/agent-folder-<kind>.json`, and the docs site publishes each at its `$id`.
  *
- * - `runtime`, `tool`, `mcp` and `flow`: `runtime.json`, `tools/<name>.json`, `mcp.json` and
- *   `flow.json`, the `$schema` URLs the compiler takes (`SCHEMA_URLS`). `tool` stays published
+ * - `runtime`, `tool` and `mcp`: `runtime.json`, `tools/<name>.json` and `mcp.json`, the `$schema` URLs the compiler takes (`SCHEMA_URLS`). `tool` stays published
  *   at its `$id` for the files written before; the compiler refuses a tool file, since HTTP
  *   tools are no longer supported.
  * - `agent-md` and `trigger-md`: the frontmatter of `AGENT.md` and of `triggers/<id>.md`.
@@ -50,12 +49,11 @@ import {
   TOOL_KEYS,
   TRIGGER_KEYS,
 } from "./compile.js";
-import { LOOP_KEYS, MAP_KEYS, NODE_KINDS, SWITCH_KEYS, VERIFY_KEYS } from "./flow.js";
 import { SANDBOX_TOOL_NAMES } from "../utils/sandbox.js";
 import { ENGINE_BLOCK_NAMES } from "../engine/names.js";
 
 /** The kinds of file an agent folder has a JSON Schema document for. */
-export const AGENT_FOLDER_SCHEMA_KINDS = ["agent-md", "trigger-md", "runtime", "tool", "mcp", "flow", "agent-plugin-md", "environment"] as const;
+export const AGENT_FOLDER_SCHEMA_KINDS = ["agent-md", "trigger-md", "runtime", "tool", "mcp", "agent-plugin-md", "environment"] as const;
 export type AgentFolderSchemaKind = (typeof AGENT_FOLDER_SCHEMA_KINDS)[number];
 
 type Json = Record<string, unknown>;
@@ -153,7 +151,7 @@ function agentMd(): Json {
         "The folder's format: agent-folder/1 (or 1, the default), which gets every engine feature by default; agent-folder/2 (or 2), which declares each in engine; agent-folder/3 (or 3), which declares the Runtime's features as plugins; or agent-folder/4 (or 4), agent-folder/3 with each subagent one file, agents/<id>.md, drawing on the manifest's library",
     },
     harness: fromZod(HarnessIdSchema, defs, "The harness that runs the loop: nylorun (ours, the default) or a custom harness's id"),
-    inputSchema: ref("JsonSchemaOrPath", "A flow's input (a folder with flow.json); an agent's input is the message"),
+    inputSchema: ref("JsonSchemaOrPath", "No longer supported: it was a flow's input, and an agent's input is the message"),
     outputSchema: ref("JsonSchemaOrPath", "The JSON Schema of the agent's final answer"),
     mcpServers: namedMap(DELEGATE_NAME_PATTERN, ref("McpServerSettings"), "How this agent uses each MCP server of mcp.json or a plugin, by its name"),
     skills: namedMap(
@@ -244,7 +242,7 @@ function agentMd(): Json {
   const fileProperties: Json = {
     tools: { ...toolNames, description: "agent-folder/4: the only Runtime plugin tools of the manifest's library this agent gets, by name ([read, grep, glob]); left out, a subagent file gets every one a subagent can use" },
     disallowedTools: { ...toolNames, description: "agent-folder/4: library tools this agent does not get, by name" },
-    flow: { type: "string", description: "agent-folder/4, a subagent file: the flow file that drives it (./research.flow.json); its body is then empty" },
+    flow: { type: "string", description: "No longer supported: it named a subagent's flow file" },
     readonly: { type: "boolean", description: "agent-folder/4, a subagent file (Cursor's key): true reads as tools: [read, grep, glob] when tools is left out" },
   };
   return document(
@@ -428,65 +426,12 @@ function mcp(): Json {
   );
 }
 
-function flow(): Json {
-  const node = ref("Node");
-  const id: Json = { type: "string", minLength: 1, description: "The node's id, which names its step in a run" };
-  const leaf = (description: string): Json => ({ type: "string", minLength: 1, description });
-  const switchKeys: Properties<typeof SWITCH_KEYS> = {
-    cases: namedMap(undefined, node, "The node each route runs, by route"),
-    default: { ...node, description: "The node that runs when no route matches" },
-  };
-  const loopKeys: Properties<typeof LOOP_KEYS> = {
-    run: { ...node, description: "The node each attempt runs" },
-    verify: ref("Verifier"),
-    max: { type: "integer", minimum: 1, description: "The most attempts the loop makes" },
-  };
-  const verifyKeys: Properties<typeof VERIFY_KEYS> = {
-    agent: leaf("An agent of the flow root's agents/, by its id, that judges each attempt"),
-    tool: leaf("A tool of tools/ beside this flow.json, by its name, that judges each attempt"),
-    id,
-  };
-  const bodies: { [Kind in (typeof NODE_KINDS)[number]]: Json } = {
-    agent: leaf("An agent of the flow root's agents/, by its id"),
-    tool: leaf("A tool of tools/ beside this flow.json, by its name (tools/<name>.json)"),
-    chain: { type: "array", items: node, minItems: 1, description: "Nodes run in order, each given the one before's output" },
-    switch: { type: "object", properties: switchKeys, required: ["cases"], additionalProperties: false, description: "Runs the node of the route the input names" },
-    parallel: { type: "object", additionalProperties: node, minProperties: 1, description: "Runs each branch's node at once, by branch name" },
-    map: { type: "object", properties: { each: node } satisfies Properties<typeof MAP_KEYS>, required: ["each"], additionalProperties: false, description: "Runs the node once per item of its input" },
-    loop: { type: "object", properties: loopKeys, required: ["run", "verify", "max"], additionalProperties: false, description: "Runs a node until verify passes it, up to max attempts" },
-  };
-  const pascal = (kind: string) => `${kind[0]!.toUpperCase()}${kind.slice(1)}Node`;
-  const defs: Json = {
-    Node: { oneOf: NODE_KINDS.map((kind) => ref(pascal(kind))), description: `A node: exactly one of ${NODE_KINDS.join(", ")}, and an optional id` },
-  };
-  for (const kind of NODE_KINDS) defs[pascal(kind)] = { type: "object", properties: { [kind]: bodies[kind], id }, required: [kind], additionalProperties: false };
-  // The file's own node may also name this schema; a node inside it may not.
-  const root: Json = {
-    oneOf: NODE_KINDS.map((kind) => ({ type: "object", properties: { $schema: SCHEMA_KEY, [kind]: bodies[kind], id }, required: [kind], additionalProperties: false })),
-  };
-  defs.Verifier = {
-    oneOf: [
-      { type: "object", properties: { agent: verifyKeys.agent, id: verifyKeys.id }, required: ["agent"], additionalProperties: false },
-      { type: "object", properties: { tool: verifyKeys.tool }, required: ["tool"], additionalProperties: false },
-    ],
-    description: "What judges each attempt: an agent, or an HTTP tool",
-  };
-  return document(
-    "flow",
-    "Nylorun agent folder: flow.json",
-    "A flow's node tree (workflow manifest v3's), naming agents of the flow root's agents/ by id and tools beside the file by name",
-    root,
-    defs,
-  );
-}
-
 const BUILD: Record<AgentFolderSchemaKind, () => Json> = {
   "agent-md": agentMd,
   "trigger-md": triggerMd,
   runtime,
   tool,
   mcp,
-  flow,
   "agent-plugin-md": agentPluginMd,
   environment,
 };

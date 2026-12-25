@@ -9,7 +9,7 @@ import {
 import { addPart } from "./support/parts.js";
 
 /**
- * Flow agents: the new ReAct methods compile to exactly today's manifests.
+ * The ReAct methods compile to exactly today's manifests.
  * The hashes below were recorded with the builder before the change; they move only with the
  * manifest schema version (re-recorded for manifest v7, the flat manifest, after checking each
  * printed manifest: top-level instructions, tools and mcpServers, no capabilities, no runtime).
@@ -107,16 +107,6 @@ describe("build diagnostics", () => {
     expect(diagnosticsOf(() => Agent({ id: "a" }).output(z.string()).output(z.string()).build())).toEqual([
       "agent.single-value",
     ]);
-  });
-
-  it("flow.no-model for a ReAct method on a flow agent", () => {
-    expect(diagnosticsOf(() => Agent({ id: "f" }).pipe(sub).instructions("x" as never).build())).toEqual([
-      "flow.no-model",
-    ]);
-  });
-
-  it("agent.mixed-body for a flow method on a ReAct agent", () => {
-    expect(diagnosticsOf(() => Agent({ id: "a" }).instructions("x").pipe(sub).build())).toEqual(["agent.mixed-body"]);
   });
 
   it("mcp.duplicate-server for the same server twice", () => {

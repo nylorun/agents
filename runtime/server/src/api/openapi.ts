@@ -224,7 +224,7 @@ const RUNTIME_TAGS: readonly Tag[] = [
     name: "Session sandboxes",
     group: "Sessions",
     description:
-      "Each session's own computer: a sandbox with its `/workspace` disk, its disk versions and its secrets for the shell and MCP servers. Its subagents and the flows it opens run on it too. Read and change its settings, follow its lifecycle events, stop, reset, snapshot and restore it, and set its secrets. A session opened `from` another starts on a copy of that session's disk.",
+      "Each session's own computer: a sandbox with its `/workspace` disk, its disk versions and its secrets for the shell and MCP servers. Its subagents run on it too. Read and change its settings, follow its lifecycle events, stop, reset, snapshot and restore it, and set its secrets. A session opened `from` another starts on a copy of that session's disk.",
     operations: [
       "GET /v1/sessions/{sessionId}/sandbox",
       "PATCH /v1/sessions/{sessionId}/sandbox",

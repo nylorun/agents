@@ -19,12 +19,12 @@
  *
  * The compiler keeps every check it has by **expanding** format 4 into the layout format 3 already
  * compiles: each subagent file becomes a virtual `agents/<name>/` holding the file's bytes as its
- * `AGENT.md` and a copy of the library (the same bytes and hashes), or, for a file with `flow:`,
- * its flow file and the library tools the flow names. The subagent's compile then narrows what it
+ * `AGENT.md` and a copy of the library (the same bytes and hashes). The subagent's compile then narrows what it
  * inherited (`narrowFront`, `narrowParts`), and every diagnostic is moved back to the file people
  * wrote (`compileFormat4`). Pure, like the compiler.
  */
 import type { AgentFolderDiagnostic, AgentFolderEntry, CompileAgentFolderInput, CompiledAgentFolder } from "./compile.js";
+import { FLOW_REMOVED } from "../definition/flow-removed.js";
 import { parseMarkdown } from "./frontmatter.js";
 import { PLUGIN_NAMES, pluginOfTool, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
 import { suggestion } from "./suggest.js";
@@ -72,7 +72,6 @@ const NAMED_ONLY_PLUGINS: readonly PluginName[] = ["nylorun-memory"];
 const READONLY_TOOLS = ["read", "grep", "glob"];
 
 const AGENT_FILE = "AGENT.md";
-const FLOW_FILE = "flow.json";
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -93,16 +92,6 @@ function frontOf(bytes: Uint8Array | undefined): Record<string, unknown> | undef
   return result.ok ? result.data : undefined;
 }
 
-function jsonOf(bytes: Uint8Array | undefined): unknown {
-  const text = textOf(bytes);
-  if (text === undefined) return undefined;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
 /** Whether the uploaded folder's `AGENT.md` names format 4, read quietly. */
 export function folderIsV4(input: CompileAgentFolderInput): boolean {
   return isFolderV4(frontOf(input.files.get(AGENT_FILE))?.format);
@@ -112,29 +101,6 @@ export function folderIsV4(input: CompileAgentFolderInput): boolean {
 export function subagentFileId(path: string): string | undefined {
   const match = /^agents\/([^/]+)\.md$/.exec(path);
   return match?.[1];
-}
-
-/** The path `flow:` names, from a subagent file in `dir`: `./x` and `x` from `dir`, `/x` from the root. */
-export function flowPathOf(value: unknown, dir = "agents"): string | undefined {
-  if (typeof value !== "string" || value === "") return undefined;
-  const target = value.startsWith("/") ? value.slice(1) : `${dir}/${value.replace(/^\.\//, "")}`;
-  return target.split("/").some((segment) => segment === "" || segment === "." || segment === "..") ? undefined : target;
-}
-
-/** The ids a flow's nodes name as `agent` and the names they name as `tool`. */
-function flowNames(tree: unknown): { agents: Set<string>; tools: Set<string> } {
-  const agents = new Set<string>();
-  const tools = new Set<string>();
-  const walk = (value: unknown) => {
-    if (Array.isArray(value)) value.forEach(walk);
-    else if (isObject(value)) {
-      if (typeof value.agent === "string") agents.add(value.agent);
-      if (typeof value.tool === "string") tools.add(value.tool);
-      Object.values(value).forEach(walk);
-    }
-  };
-  walk(tree);
-  return { agents, tools };
 }
 
 /** The library each subagent's expansion copies: `plugins/` whole, as each plugin is mounted whole. */
@@ -155,12 +121,9 @@ interface SubagentSource {
 export function compileFormat4(input: CompileAgentFolderInput, compile: (input: CompileAgentFolderInput) => CompiledAgentFolder): CompiledAgentFolder {
   const byPath = new Map(input.entries.map((entry) => [entry.path, entry]));
   const library = input.entries.filter((entry) => isLibrary(entry.path));
-  const flowRoot = byPath.has(FLOW_FILE);
   const entries: AgentFolderEntry[] = [];
   const files = new Map<string, Uint8Array>(input.files);
   const extra: AgentFolderDiagnostic[] = [];
-  /** Where each subagent's flow file is, by name. */
-  const flows = new Map<string, string>();
 
   // Every subagent file, by the name it goes by.
   const sources = new Map<string, SubagentSource>();
@@ -205,35 +168,10 @@ export function compileFormat4(input: CompileAgentFolderInput, compile: (input: 
     const bytes = input.files.get(source.path);
     if (bytes) files.set(path, bytes);
   };
-  /** Expands one subagent file at `prefix` (`agents/<name>/`); `namespace` is a flow subagent's own agents/ under a root driven by a model loop. */
-  const expand = (prefix: string, name: string, namespace: string | undefined) => {
-    const written = sources.get(name);
-    const source = written && byPath.get(written.path);
-    if (!written || !source) return;
-    add(`${prefix}${AGENT_FILE}`, source);
-    const front = fronts.get(name) ?? {};
-    if (front.flow === undefined) {
-      for (const entry of library) add(prefix + entry.path, entry);
-      return;
-    }
-    const flowPath = flowPathOf(front.flow, written.path.slice(0, written.path.lastIndexOf("/")));
-    const flowEntry = flowPath === undefined ? undefined : byPath.get(flowPath);
-    if (!flowEntry || !flowPath) return;
-    flows.set(name, flowPath);
-    add(`${prefix}${FLOW_FILE}`, flowEntry);
-    const names = flowNames(jsonOf(input.files.get(flowPath)));
-    for (const tool of names.tools) {
-      const entry = byPath.get(`tools/${tool}.json`);
-      if (entry) add(`${prefix}tools/${tool}.json`, entry);
-    }
-    // Its stages: the root's, when the root is a flow; else its own agents/, from the sibling files.
-    if (namespace === undefined) return;
-    for (const stage of names.agents) if (fronts.has(stage) && !entries.some((entry) => entry.path === `${namespace}${stage}/${AGENT_FILE}`)) expand(`${namespace}${stage}/`, stage, namespace);
-  };
   for (const name of names) {
-    const front = fronts.get(name) ?? {};
     const prefix = `agents/${name}/`;
-    expand(prefix, name, front.flow !== undefined && !flowRoot ? `${prefix}agents/` : undefined);
+    add(`${prefix}${AGENT_FILE}`, byPath.get(sources.get(name)!.path)!);
+    for (const entry of library) add(prefix + entry.path, entry);
   }
 
   const compiled = compile({ ...input, entries, files });
@@ -254,7 +192,6 @@ export function compileFormat4(input: CompileAgentFolderInput, compile: (input: 
       return bare !== undefined && fronts.has(bare) ? writtenAt(bare) : path;
     }
     if (rest === AGENT_FILE || rest === "") return writtenAt(id);
-    if (rest === FLOW_FILE) return flows.get(id) ?? writtenAt(id);
     return rest;
   };
   const seen = new Set<string>();
@@ -288,8 +225,6 @@ export interface Narrowing {
   readonly skills?: readonly { readonly name: string; readonly index: number }[];
   /** The servers it keeps: `mcpServers`' keys; undefined keeps every one it may have. */
   readonly servers?: readonly string[];
-  /** A subagent file driven by a flow (`flow:`). */
-  readonly flow: boolean;
 }
 
 /** What `narrowFront` needs to know. */
@@ -346,15 +281,9 @@ export function narrowFront(front: Record<string, unknown>, options: NarrowOptio
       delete front.memory;
     }
   }
-  const flow = subagent && front.flow !== undefined;
-  if (flow && typeof front.flow !== "string") error("value_invalid", "flow is the path of the subagent's flow file, such as ./research.flow.json", ["flow"]);
-  if (flow)
-    for (const key of ["tools", "disallowedTools", "skills", "mcpServers", "readonly", "plugins"])
-      if (front[key] !== undefined) error("flow_refused", `${key} belongs to a model loop: a subagent driven by a flow has none of its own, and its stages each have theirs`, [key], { key: true });
-  delete front.flow;
-  if (flow) {
-    for (const key of ["tools", "disallowedTools", "skills", "mcpServers", "readonly", "plugins"]) delete front[key];
-    return { httpDenied: new Set(), flow: true };
+  if (subagent && front.flow !== undefined) {
+    error("flow_removed", `flow names a flow file, and ${FLOW_REMOVED}`, ["flow"], { key: true });
+    delete front.flow;
   }
 
   // The servers it names, before the Runtime's own (`nylorun`) is touched below: its allowlist.
@@ -450,7 +379,6 @@ export function narrowFront(front: Record<string, unknown>, options: NarrowOptio
     httpDenied,
     ...(skills === undefined ? {} : { skills }),
     ...(servers === undefined ? {} : { servers }),
-    flow: false,
   };
 }
 
@@ -489,7 +417,6 @@ export function narrowParts(
     readonly error: (code: string, message: string, path?: readonly PropertyKey[], options?: ReportOptions) => void;
   },
 ): void {
-  if (narrowing.flow) return;
   if (Array.isArray(harness.tools)) {
     const tools = (harness.tools as Record<string, unknown>[]).filter((tool) => {
       const name = String(tool.name);

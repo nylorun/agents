@@ -31,7 +31,7 @@ are reached as tools of remote MCP servers ([Tools from your services](#tools-fr
 names it after the agent's id (or `name`) and puts the runtime section beside it
 ([Agents and sessions](#agents-and-sessions)).
 It refuses, before sending anything, an agent with a tool that would run your code
-(`tool({ run })`), a flow with a tool stage, or an HTTP tool: serve it from a remote MCP
+(`tool({ run })`), or an HTTP tool: serve it from a remote MCP
 server. `tool({ run })` still runs in the local engine (`@nylorun/harness/run`).
 
 `createClient()` finds the Runtime through the two `NYLORUN_*` variables or the Project link
@@ -65,8 +65,8 @@ previews and per-tool settings. A
 skill may also call an API from the session's sandbox.
 
 HTTP tools are no longer supported: `http()` is gone, and `agents.publish` (and the Runtime,
-with `400 http_tools_removed`) refuses a manifest with a tool that has `http`, a flow's HTTP stage
-or a Loop's HTTP verifier ([migration notes](../../docs/upgrading/migration.md#http-tools-removed)).
+with `400 http_tools_removed`) refuses a manifest with a tool that has `http`
+([migration notes](../../docs/upgrading/migration.md#http-tools-removed)).
 A manifest version saved with one still reads, and its sessions' calls of it fail with
 `tool.unavailable`.
 
@@ -221,9 +221,9 @@ A manifest never carries a server's credential, and its `headers` hold no secret
 
 ## Agents and sessions
 
-<a id="agent-manifests-and-agents"></a>An **agent** (protocol 19) is a named, versioned definition, its **agent manifest** (v8): one document with two sections, `harness`, what runs inside the agent loop (the harness's `id`, `instructions`, `tools`, `skills`, `mcpServers`, `plugins`, `outputSchema` and the harness's own `loop` settings; or a flow, `kind: "workflow"`), and `runtime`, what the Runtime provides around it (`kind`, `image`, `network`, `setup`, `files`, `limits`, `lifecycle` and its secret slots, `secrets`). The Runtime checks the two against each other when a version is published and refuses every gap at once (`422 manifest_inconsistent`, `details.gaps`): a custom harness off a pod, a `credential` or a skill's `secrets` that is no declared slot of the right type, skills on a runtime without a sandbox. A version without `runtime` runs with no sandbox (kind `none`).
+<a id="agent-manifests-and-agents"></a>An **agent** (protocol 19) is a named, versioned definition, its **agent manifest** (v8): one document with two sections, `harness`, what runs inside the agent loop (the harness's `id`, `instructions`, `tools`, `skills`, `mcpServers`, `plugins`, `outputSchema` and the harness's own `loop` settings), and `runtime`, what the Runtime provides around it (`kind`, `image`, `network`, `setup`, `files`, `limits`, `lifecycle` and its secret slots, `secrets`). The Runtime checks the two against each other when a version is published and refuses every gap at once (`422 manifest_inconsistent`, `details.gaps`): a custom harness off a pod, a `credential` or a skill's `secrets` that is no declared slot of the right type, skills on a runtime without a sandbox. A version without `runtime` runs with no sandbox (kind `none`).
 
-A **session** names the agent it runs, `"analyst"` (its latest version when the session opens) or `"analyst@3"`, and keeps that version for its life. It owns its **sandbox** (`sbx_…`): one vault of secrets, a computer with its `/workspace` disk and the disk's versions; its subagents and flows run on that sandbox too. No session is special, and the app picks session ids. Group sessions by `metadata` (a person, a project), list them by it, and start a new session's disk from another's with `from`. `keep: true` keeps a session past the Tenant's retention:
+A **session** names the agent it runs, `"analyst"` (its latest version when the session opens) or `"analyst@3"`, and keeps that version for its life. It owns its **sandbox** (`sbx_…`): one vault of secrets, a computer with its `/workspace` disk and the disk's versions; its subagents run on that sandbox too. No session is special, and the app picks session ids. Group sessions by `metadata` (a person, a project), list them by it, and start a new session's disk from another's with `from`. `keep: true` keeps a session past the Tenant's retention:
 
 ```ts
 // An agent, from a built agent and the runtime section to run it in.
@@ -251,7 +251,7 @@ await client.secrets.put(session.id, "GH_TOKEN", { value: process.env.ALICE_GITH
 await session.input("Summarise the Q3 issues.", { idempotencyKey: crypto.randomUUID() });
 ```
 
-`agents.publish(input, { ifMatch, requestId })` and `plan(input, { ifMatch })` (a dry run that publishes nothing) take a v8 document, what `composeManifest` read, or `{ agent, runtime?, harness?, loop?, name?, description?, metadata? }`: the SDK makes the harness section from the built agent or flow (`harnessSectionOf`, exported for code that builds a manifest itself, with its skills' `secrets`; `harness` is the harness's id) and names the agent after the built agent's id. It refuses before sending what the Runtime does not publish (`400 builtin_unavailable`): memory, `runtime.triggers` and `runtime.selfWake`. First it uploads every file the version names by hash that the Runtime does not hold: the agent's skills, a flow's agents' skills, and the runtime's files (`runtimeFiles(path, contents)` hashes a `files` entry; pass its `bytes` as `files`). `If-Match` is the version you read (`0` for a new agent). A publish that changes nothing answers the latest version, `unchanged`, and a publish moves no session. `get(name, version?)`, `list()`, `versions(name)` (with how many sessions pinned each, `agents`) and `delete(name)` (refused while a session pins a version: `409 agent_in_use`) read and remove them.
+`agents.publish(input, { ifMatch, requestId })` and `plan(input, { ifMatch })` (a dry run that publishes nothing) take a v8 document, what `composeManifest` read, or `{ agent, runtime?, harness?, loop?, name?, description?, metadata? }`: the SDK makes the harness section from the built agent (`harnessSectionOf`, exported for code that builds a manifest itself, with its skills' `secrets`; `harness` is the harness's id) and names the agent after the built agent's id. It refuses before sending what the Runtime does not publish (`400 builtin_unavailable`): memory, `runtime.triggers` and `runtime.selfWake`. First it uploads every file the version names by hash that the Runtime does not hold: the agent's skills and the runtime's files (`runtimeFiles(path, contents)` hashes a `files` entry; pass its `bytes` as `files`). `If-Match` is the version you read (`0` for a new agent). A publish that changes nothing answers the latest version, `unchanged`, and a publish moves no session. `get(name, version?)`, `list()`, `versions(name)` (with how many sessions pinned each, `agents`) and `delete(name)` (refused while a session pins a version: `409 agent_in_use`) read and remove them.
 
 ### Agent folders: `packFolder`, `checkFolder`, `publishFolder`
 
@@ -314,7 +314,7 @@ await client.agents.publish(composed);
 
 <a id="agents"></a>With a sandbox (kind `pod`), the model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` on the session's persistent `/workspace`. These tools run in the Runtime, not in your process. Every sandbox is a pod on Kubernetes: it runs `image` with its own volume (`storage`) once the Tenant has sandbox pods (`nylorun local sandbox enable`). Kind `none` has a vault and no sandbox, for agents that use only remote MCP servers. Kind `virtual`, an emulated shell in the Runtime's harness, was removed: `agents.publish` refuses it, and the Runtime answers `virtual_sandbox_removed`.
 
-A session's sandbox follows the session's agent version; `client.sandboxes.patch(id, { computer })` gives one session its own computer settings. Subagents and flow steps running at once on one sandbox need the same sandbox settings (kind, image, resources, network, setup, files, harness): one whose version differs while another's turn runs is `409 sandbox_mismatch`, with a `fix`. With no turn running, the sandbox is pointed at the new version and keeps `/workspace`; a changed setup runs again on it. The Runtime checks the runtime section against the Tenant's limits (`GET`/`PUT /v1/tenant/sandbox`: a network ceiling, a resource maximum, the idle timeout; `/v1/tenant/files` and `/v1/tenant/skills` for its `limits`). `lifecycle.idle` stops a pod after that long without a turn (at most the Tenant's). A session with `keep: false` is deleted, with its sandbox, once unused for the Tenant's retention (`lifecycle.deleteAfter`, an operator setting); its sandbox's view says when. Private networks, loopback, the host and cloud metadata endpoints are always blocked.
+A session's sandbox follows the session's agent version; `client.sandboxes.patch(id, { computer })` gives one session its own computer settings. Subagents running at once on one sandbox need the same sandbox settings (kind, image, resources, network, setup, files, harness): one whose version differs while another's turn runs is `409 sandbox_mismatch`, with a `fix`. With no turn running, the sandbox is pointed at the new version and keeps `/workspace`; a changed setup runs again on it. The Runtime checks the runtime section against the Tenant's limits (`GET`/`PUT /v1/tenant/sandbox`: a network ceiling, a resource maximum, the idle timeout; `/v1/tenant/files` and `/v1/tenant/skills` for its `limits`). `lifecycle.idle` stops a pod after that long without a turn (at most the Tenant's). A session with `keep: false` is deleted, with its sandbox, once unused for the Tenant's retention (`lifecycle.deleteAfter`, an operator setting); its sandbox's view says when. Private networks, loopback, the host and cloud metadata endpoints are always blocked.
 
 Secrets are write-only: `client.secrets.put(sessionId, name, secret)` creates or replaces one, and `list`, `get` and `delete` never return a value. For a slot the session's agent version declares (`runtime.secrets`), send only `{ value }` (or `{ headers }`): the type and binding come from the slot. A `bearer` or `headers` slot's value may carry this installation's routing (Host feature `secret-routing`): `via`, where its requests go (a gateway's endpoint, or the real URL of a tool the folder names by a fixed URL), which wins over the slot's `via`, and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's (a folder may name it in the slot, with or without a `via`). The slot's `url` still picks the credential, and `get` and `list` show the `via` and `toolPrefix` in force: `client.secrets.put(session.id, "WEB_KEY", { headers: { "x-litellm-api-key": key }, via: "http://localhost:4100/mcp/web" })`. Typed, an `environment_secret` (`{ value, allowedHosts, inject? }`) shows its name to commands as the sentinel `nylorun_managed`, and egress-gate sets its header on HTTPS requests to `allowedHosts` (pods only); an `environment_variable` (`{ value }`) is a plain variable; `bearer` (`{ url, value, via?, toolPrefix?, identity? }`) and `headers` (`{ url, headers, via?, toolPrefix?, identity? }`) are credentials for the MCP servers at `url`. A second secret for one host, or a second credential for one URL, is `409 credential_conflict` at the write ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)).
 
@@ -356,120 +356,9 @@ const support = Agent({ id: "support" })
 
 The tool is named after the agent's `id` and takes `{ task: string }`; the agent's `description` (required) is what the parent's model reads to decide when to delegate. The child starts with a fresh context: it sees its own instructions and the task, nothing of the parent's conversation, and only its final text (or `outputSchema` result) comes back. It keeps its own tools, skills and MCP servers, saved with the parent, and shares the session's sandbox. Several delegation calls in one model response run in parallel. An empty answer, a failure (with the child's last text marked as evidence) or a cancelled child reaches the parent's model as a failed tool result, never as success. The Runtime emits `subagent.started` and `subagent.completed`; `session.history({ agent })` filters by `delegationId` (one child invocation) or by path such as `support/researcher` (every concurrent child that shares that path).
 
-A [flow](#flow-agents) is a subagent too, and that is how a flow runs: `.subagents(researchFlow)` with a `description` like any other. Its manifest is inlined in the parent's, so it is saved with the parent. When the model calls it, the Runtime runs the flow itself in its own linked session (a fresh one per call, linked from the parent's with a `flow.stage_session_opened` event at `support/<flow id>`), its agents in theirs, and the flow's output comes back as the tool result; a failed flow is a failed tool result. Cancelling the parent cancels the flow. Flows run on the Runtime only, not in a local `run()`. An approval asked for inside the flow waits on the flow's own session.
-
 Delegate when the parent should keep the answer. When a specialist should own the rest of the conversation, send the next message with a turn manifest that has the specialist's instructions instead. This version is one level deep and non-interactive: a delegated agent cannot use agents as tools, and cannot pause for input, an approval or a wait (keep those on the parent). In the local engine (`@nylorun/harness/run`), a delegated agent's `tool({ run })` tools start with empty `ctx.state`, can read `ctx.agent` (`{ id, path, delegationId }`), and fail with `delegation.interaction-unsupported` on `ctx.ask`, `ctx.approve`, `ctx.sleep` or `ctx.waitFor`. Delegation is not an approval boundary.
 
-## Flow agents
-
-An agent's body is a ReAct loop: the model decides. A flow is a tool such an agent calls,
-whose manifest decides: built from stages, it is one of the agent's subagents
-(`.subagents(flow)`, with a `description` the agent's model reads), saved with the agent, and
-the Runtime runs it, in a session of its own linked to the call, when the model calls it with
-`{ task }`. The flow's first stage gets the task, and the flow's output is the tool's result.
-On the wire a flow is a workflow manifest v3 (`kind: "workflow"`, `workflowSchemaVersion: 3`)
-that embeds the agents it runs, inlined in the agent's `harness.tools` entry, so one document
-and one manifest hash cover the agent and its flow. A flow is never an agent's own definition:
-`agents.publish` of a flow on its own is refused (`400 manifest_is_flow`, Host feature
-`flows-as-tools`). A flow can also be written as an
-[agent folder](#agent-folders-packfolder-checkfolder-publishfolder): the flow's folder is one of
-the agent's subagents, `agents/<id>/`, whose `flow.json` holds the same node tree, naming the
-agents of its own `agents/` by id, and the compiler embeds each agent where the manifest needs
-it ([`examples/agents/repo-brief-folder/`](../../examples/agents/repo-brief-folder/) is the
-Repo brief agent and its flow as a folder).
-
-A flow passes data between its stages itself: the first stage gets the flow's input, and
-every later stage gets the previous stage's output. So each agent returns, through its
-`.output()` schema, what the next stage needs.
-
-```ts
-import { Agent, VerdictSchema } from "@nylorun/agents";
-import { z } from "zod";
-
-const planner = Agent({ id: "planner" })
-  .instructions("Return { items: string[] }, one task each.")
-  .output(z.object({ items: z.array(z.string()) }));
-
-const coder = Agent({ id: "coder" })
-  .instructions("Implement one task. Return { summary }.")
-  .output(z.object({ summary: z.string() }));
-
-const reviewer = Agent({ id: "reviewer" })
-  .instructions("Pass the response when its summary says what changed.")
-  .output(VerdictSchema);
-
-const prWriter = Agent({ id: "pr-writer" })
-  .instructions("Return the summaries you are given as { summaries }.")
-  .output(z.object({ summaries: z.array(z.string()) }));
-
-// Your CI's MCP server has the tool open_pr, which answers { url }.
-const prOpener = Agent({ id: "pr-opener" })
-  .instructions("Open a pull request with open_pr from the summaries you are given. Return { url }.")
-  .mcp({ ci: { type: "streamable-http", url: "https://ci.example.com/mcp", credential: "github" } })
-  .output(z.object({ url: z.string() }));
-
-const implementFeature = Agent({
-  id: "implement-feature",
-  description: "Plans a feature, implements each task and opens the pull request. Give it the feature request as the task.",
-})
-  .pipe(planner)
-  .map(Agent({ id: "code" }).loop(coder, { verify: reviewer, max: 2 }), { id: "implement" })
-  .pipe(prWriter, prOpener);
-
-// The agent the person talks to: it calls the flow.
-export const shipFeature = Agent({ id: "ship-feature" })
-  .instructions("Pass the feature the person asks for to implement-feature, then share the pull request's URL.")
-  .subagents(implementFeature);
-
-export const agents = [shipFeature];
-```
-
-The Tenant's [tool policy](#tool-policy) decides the tool calls of a flow's agents as it
-decides any agent's: an `ask` rule on `open_pr` (server `ci`) pauses the turn of the agent that
-calls it until a person approves the call, and the flow session's `pending()` lists the wait.
-
-| Stage | Role |
-| --- | --- |
-| **`.pipe(a, b, …)`** | Run agents, tools or `flow()`s in order; each one's output is the next one's input |
-| **`.switch({ ...cases, default? })`** | Run the case the previous output names: a string, or its `route` field |
-| **`.parallel(branches)`** | Fixed named branches at once, same input; output is an object |
-| **`.map(each)`** | Run `each` once per item of the previous output: an array, or its `items`; output is an array |
-| **`.loop(body, { verify, max })`** | Run `body`, ask the verifier agent `verify`, run again with its feedback until it passes, at most `max` times |
-
-Every stage takes `{ id }` to name it (`.loop` takes it beside `verify` and `max`).
-`flow()` builds a sequence with no id for a case, branch, map item or loop body that
-is more than one step. A verifier agent gets `{ task, response, iteration }` and returns
-a verdict, `{ pass, feedback? }` (`VerdictSchema`), with feedback when it fails; the
-verdict is recorded as a `flow.loop_verified` event. An agent after the first stage also
-sees the flow's input, as the original request, before its own input. Types flow from
-each stage's `.output()` schema to the flow's output. `.step(x, { id })` is a
-deprecated alias for `.pipe(x.withId(id))`.
-
-A flow calls your services through its agents: a stage that needs a tool is an agent whose
-remote MCP server has it, told what to call and to return the answer as its `.output()`. HTTP
-stages and HTTP verifiers are no longer supported: `agents.publish` refuses a flow with a
-tool stage that has `http` or a Loop whose `verify` is `{ http }` (`400 http_tools_removed`), and
-a Loop is judged by a verifier agent, which may call your service through an MCP server.
-
-Agents inside a flow keep their own sessions, linked from the flow's session and
-named by the agent: its id (or `.withId("…")`), with `[i]` for each Map item and a
-nested flow agent's id in front of its own agents'. Control stages add nothing, so
-wrapping a step in `.loop()` or moving it between cases keeps its session. An agent
-may appear once per flow; use it again under a new id with `writer.withId("final-writer")`
-(`flow.duplicate-leaf`). A code tool stage (`.pipe(tool({ run }))`) runs only in the local
-engine: the Runtime runs flows from their manifests alone, so `agents.publish` refuses a
-flow with one. Use an agent stage whose MCP server has the tool instead.
-
-A flow runs on its caller's sandbox: the flow's session and every linked session in the flow
-run on the calling session's sandbox, with its vault; turns within one flow do not block each
-other. Call the sandbox
-built-ins via `session.sandbox` (application).
-Observe with `session.observe({ follow: true })` to merge linked agent streams;
-a flow session's `pending()` lists waits across its tree. Studio renders the manifest tree and
-live node status. Source examples, each an agent that calls its flow:
-`examples/agents/{chain,switch,parallel,map,loop,ship-feature}/` (outside the
-default release registry). Host contract:
-[HOST_CONTRACT.md](../../harness/HOST_CONTRACT.md).
+## Watching and answering a session
 
 Use `session.observe({ cursor, signal })` for resumable canonical events (a connection that sends nothing, not even its 15-second keepalive, for `idleTimeoutMs`, default 45 s, is dropped and reopened from the last event's `Last-Event-ID`; `0` never times out. A stream whose connections end with no event and no keepalive `maxEmptyConnections` times in a row, default 5, throws `SSEStreamClosedError` with the cursor it was stuck at, rather than reconnecting from it forever; `0` never gives up), `session.inspect()` for waiting/uncertain state, and `approve`, `respond` or `cancel` to answer or stop a turn. `cancel` takes an idempotency key; `approve(interactionId, approved)` and `respond(interactionId, value)` make one of their own when given none, so give them a stable one (`{ idempotencyKey }`) when you may retry. Retry the same semantic command with the same key. `ownerUserId` must come from trusted server authentication. Application credentials are not browser credentials; browser applications need an authorized backend. Definition authoring is browser-bundleable.
 

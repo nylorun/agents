@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "briefs": {
-      "type": "streamable-http",
-      "url": "http://localhost:3001/briefs/mcp"
-    }
-  }
-}

@@ -76,7 +76,7 @@ export interface ToolManifest {
   /**
    * Present when this tool is another agent. The engine runs it with a fresh context and
    * returns its final output; its input is always `{ task: string }`. One level deep. A flow
-   * agent (workflow manifest v3) runs in its own linked session on the Runtime.
+   * (workflow manifest v3), in a manifest saved before flows were removed, fails when called.
    */
   readonly agent?: AgentManifest | WorkflowManifest;
   /**

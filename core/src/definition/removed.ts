@@ -28,7 +28,7 @@ export function manifestVersionIssue(version: unknown): string | undefined {
 export function workflowVersionIssue(version: unknown): string | undefined {
   if (version === 3) return undefined;
   if (version === 2 || version === 1)
-    return `workflowSchemaVersion ${version} is no longer supported: flows run no code since manifest v5 (no input, on, verify or decide functions). Rebuild the flow with the current SDK (see MIGRATION.md)`;
+    return `workflowSchemaVersion ${version} is no longer supported: flows run no code since manifest v5 (no input, on, verify or decide functions), and flows themselves are no longer supported (see MIGRATION.md)`;
   return `Unsupported workflowSchemaVersion ${String(version)}`;
 }
 

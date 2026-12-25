@@ -2,7 +2,7 @@
 
 Run an agent folder on your own computer, with no Docker, no installation and no account.
 
-You need Node 24, a model provider's key, and a Mac with an Apple chip or Linux with KVM
+You need Node 24, a model provider's key, and a Mac with an Apple chip (macOS 14 or later) or Linux with KVM
 (`/dev/kvm`).
 
 ```sh

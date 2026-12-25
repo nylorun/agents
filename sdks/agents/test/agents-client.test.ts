@@ -116,8 +116,6 @@ describe("client.agents", () => {
     expect(harness).toMatchObject({ memory, skills: { "open-pr": { name: "open-pr", secrets: ["GH_TOKEN"] } } });
     // The built agent's own manifest (v7) keeps no secrets on its skills.
     expect(agent.manifest.skills!["open-pr"]).not.toHaveProperty("secrets");
-    const flow = Agent({ id: "flow" }).pipe(Agent({ id: "step" }).instructions("Step.")).build();
-    expect(() => agentManifest({ agent: flow, memory })).toThrow(/flow, whose harness section has none/);
   });
 
   it("refuses memory, triggers and selfWake, which the Runtime no longer saves, before sending anything", async () => {

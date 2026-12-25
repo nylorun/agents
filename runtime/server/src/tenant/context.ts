@@ -25,7 +25,6 @@ import type {
   TenantEnvelope,
 } from "@nylorun/core/contracts";
 import type { DurableCheckpoint } from "@nylorun/harness/run";
-import type { FlowCheckpoint } from "../flows/index.js";
 import type { AgentManifest, JsonValue, SandboxManifest } from "@nylorun/core/define";
 import type { OutboxRequest, SessionStore, StoredSession, Tx } from "../store/types.js";
 import type { ModelGate } from "../gates/model-gate.js";
@@ -57,7 +56,7 @@ export interface Session {
   ownerUserId: string;
   /**
    * Session pin: the loop manifest the session runs, its Agent's manifest version's harness
-   * section as the harness runs it (`loopManifestOf`), or a flow's leaf agent.
+   * section as the harness runs it (`loopManifestOf`).
    */
   manifest: any;
   manifestHash: string;
@@ -79,7 +78,7 @@ export interface Session {
   info?: any;
   status: string;
   activeTurnId: string | null;
-  checkpoint?: DurableCheckpoint | FlowCheckpoint;
+  checkpoint?: DurableCheckpoint;
   /** The engine state; its transcript is folded from the record (`history.ts`), not stored. */
   state?: any;
   turnStartState?: any;
@@ -87,12 +86,11 @@ export interface Session {
   history?: SessionHistory;
   waits?: unknown;
   error?: string;
-  /** Last completed turn output (for linked agent → workflow settle). */
+  /** The last completed turn's output. */
   lastOutput?: JsonValue;
   /**
    * The last turn that ended (completed, failed or cancelled): the turn `status`, `lastOutput`
-   * and `error` describe while no turn is active. A linked `agent` effect settles only from the
-   * turn it started (`linkedTurnEnd` in `core/flow-host.ts`).
+   * and `error` describe while no turn is active.
    */
   lastTurnId?: string;
   /** When the active turn started (`turn-timing.ts`); absent on a turn started before. */
@@ -151,9 +149,8 @@ export interface Session {
    */
   harness?: string;
   /**
-   * A flow agent's linked session: the session whose turn opened the flow tree. Its sessions
-   * share the tree's Environment, and their turns nest in the root's, so they do not hold the
-   * Environment against each other (`checkAgentTurn`).
+   * On a session a flow's call opened, before flows were removed: the session whose turn made the
+   * call. It shares that session's sandbox and is deleted with it.
    */
   flowRootId?: string;
   /**

@@ -70,7 +70,7 @@ export const AGENT_PLUGIN_MOVED_KEYS: Readonly<Record<string, string>> = Object.
   memory: "memory is the Runtime plugin nylorun-memory in an agent plugin folder: list it in plugins, with its settings ({ nylorun-memory: { access: read_only } })",
   engine:
     "engine is not written in an agent plugin folder: the Runtime plugins in plugins declare the engine features, and harness sets toolSearch and programmaticTools",
-  inputSchema: "inputSchema is a flow's, and a flow is not an agent plugin: keep it an agent-folder/1-4 folder",
+  inputSchema: "inputSchema was for flows, which are no longer supported: remove it",
 });
 /** The keys of a Runtime plugin's entry in `plugins:`: its tools left on, then `nylorun-memory`'s settings. */
 const ENTRY_KEYS = ["tools", "access", "instructions", "index"] as const;

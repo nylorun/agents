@@ -56,9 +56,8 @@ export type WakeReason =
   | "message"
   | "approve"
   | "respond"
-  /** A linked agent turn completed, failed or was cancelled. */
+  /** Sent by older Runtimes, whose flows linked sessions. */
   | "linked"
-  /** Queued flow effects, pending agent effects reconciled. */
   | "flow"
   /** The Tenant sweep and `busy` re-wakes. */
   | "recover"

@@ -19,7 +19,7 @@ function toolsByName(
   return map;
 }
 
-/** An agent used as a tool that runs in the turn (not a flow agent, which runs in its own session). */
+/** An agent used as a tool that runs in the turn. */
 function loopAgentOf(tool: ToolManifest): AgentManifest | undefined {
   return tool.agent && !("kind" in tool.agent) ? tool.agent : undefined;
 }

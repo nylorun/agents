@@ -79,7 +79,7 @@ export interface SessionView {
   id: string;
   /** The agent version it pinned when it opened; `null` for a session closed before it could pin one. */
   agent: SessionAgent | null;
-  /** The session whose sandbox it runs on: its own id, or its root's for a subagent or a flow's session. */
+  /** The session whose sandbox it runs on: its own id, or its root's for a subagent. */
   sandboxOf: string;
   metadata: Record<string, string>;
   ownerUserId: string;
@@ -90,7 +90,7 @@ export interface SessionView {
    * The model the session's turns call and why: `source` `manifest` (its agent version's
    * `harness.model`), `role` (the model `harness.roles` names for the role it was opened with,
    * named in `role`), `session` (its own, `setModel`) or `tenant`, with `reason` and `requested`
-   * when it falls back to the Tenant's. Null for a flow and while the Tenant has no model; absent
+   * when it falls back to the Tenant's. Null while the Tenant has no model; absent
    * from an older Runtime. Each change is a `session.model_changed` event.
    */
   model?: SessionModelRecord | null;
@@ -471,7 +471,7 @@ export class SessionClient {
   }
   /**
    * Deletes the session and its history (Host feature `session-delete`): its events and items,
-   * turns, queued messages and artifacts, and the sessions of flows it opened. Refused while a
+   * turns, queued messages and artifacts. Refused while a
    * turn runs (`409 session_busy`). A session that is gone answers `deleted: false`.
    */
   async delete(options: { signal?: AbortSignal } = {}) {

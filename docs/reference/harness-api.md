@@ -71,9 +71,8 @@ Which token:
 
 `TurnStart` (`TurnStartSchema`) carries:
 
-- `type` and `engine`: `turn.start` or `approval.answer`; `agent`. No harness gets a flow's turn:
-  the Runtime runs flows itself, in its own process, as tools agents call. The schema still allows
-  `engine: "flow"`, which no Runtime of this version sends, and our harness fails one.
+- `type` and `engine`: `turn.start` or `approval.answer`; `agent`. The schema still
+  allows `engine: "flow"`, which no Runtime of this version sends: flows are no longer supported.
 - `manifest`: the turn's loop manifest: the `harness` section of the agent manifest version the
   session pinned, in agent manifest v7's shape, with the manifest's `name` as its `id` (or a
   variant a message named). It is flat: the agent's own `instructions`, `tools`, `skills` and
@@ -285,9 +284,8 @@ What an intent carries:
   - The tool policy matches the identity too: a rule's `server` and `tool` are the MCP server and
     its raw tool name, or, for a rule of `kind: "runtime"`,
     the operation core serves (`triggers`). The name you gave the model never matches.
-  - `delegation` and `agent` belong to our engine's subagents: `agent` is the one effect of a
-    subagent whose body is a flow (`<delegationId>:flow`), which the Runtime answers once the flow
-    it runs in a linked session ends.
+  - `delegation` belongs to our engine's subagents. `agent` ran a flow: flows are no longer
+    supported, and core answers one `completed` with a `tool.unavailable` failure.
   - `inputs` (`harness-api/v5.4.json`): the messages steered into the running turn
     (`delivery: "steer"`, Host feature `steer`), asked before a step. Input `{step}`, context
     `{turnId, stepNumber}`, an effect id of the segment such as `…:inputs:step:<n>`. Core takes
@@ -686,7 +684,7 @@ What v6 changed (protocol 21, sessions own their sandboxes):
   `sandbox.write`, `sandbox.exec`, `sandbox.report`, `sandbox.sweep` and `sandbox.remove`
   replaced `workspace.*`; `sandbox.sweep` answers `{sandboxes}` (§10);
 - `turn.start.agent.id` and `routing.sandbox.environmentId` carry the id of the session's
-  sandbox, which a subagent's or a flow's session shares with its root session (§3).
+  sandbox, which a subagent's session shares with its root session (§3).
 
 v5's history follows.
 
@@ -766,7 +764,6 @@ supported versions (N and N−1).
 What a custom harness cannot do in v6:
 
 - pause the turn itself (the tool policy's approvals work without it, §7);
-- run flows (the Runtime runs every flow itself, as a tool an agent calls);
 - receive another harness's sandbox requests.
 
 ## Build your own harness

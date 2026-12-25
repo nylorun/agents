@@ -89,7 +89,6 @@
     "./schemas/agent-folder-runtime.json": "./dist/schemas/agent-folder/runtime.schema.json",
     "./schemas/agent-folder-tool.json": "./dist/schemas/agent-folder/tool.schema.json",
     "./schemas/agent-folder-mcp.json": "./dist/schemas/agent-folder/mcp.schema.json",
-    "./schemas/agent-folder-flow.json": "./dist/schemas/agent-folder/flow.schema.json",
     "./schemas/agent-folder-agent-plugin-md.json": "./dist/schemas/agent-folder/agent-plugin-md.schema.json",
     "./schemas/agent-folder-environment.json": "./dist/schemas/agent-folder/environment.schema.json"
   },

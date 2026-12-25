@@ -29,13 +29,12 @@ import {
   AgentManifestV8Schema,
   HarnessManifestFileSchema,
   RuntimeManifestFileSchema,
-  WorkflowHarnessSectionSchema,
   type AgentManifestV8,
   type HarnessManifestFile,
   type RuntimeSection,
 } from "@nylorun/core/contracts";
 import type { AgentHarnessSection, HarnessMcpServer, HarnessSkill } from "@nylorun/core";
-import { sectionGaps, type PluginLabel, type PluginManifest, type SkillFileSource } from "@nylorun/core/define";
+import { FLOW_REMOVED, isWorkflowManifest, sectionGaps, type PluginLabel, type PluginManifest, type SkillFileSource } from "@nylorun/core/define";
 import { requirementGaps, type ComposedManifest } from "./agent-definitions.js";
 import { loadMcpServers, loadPlugin, type PluginDiagnostic } from "./plugins/load.js";
 import { hashFolder, loadSkillsFromDirectory, type LoadedSkill, type SkillDiagnostic } from "./skills/load.js";
@@ -85,9 +84,6 @@ function parsedAs<T>(value: unknown, schema: Schema<T>, path: string, where: str
   );
   throw new ComposeError(path, `${where} is not valid:\n${issues.join("\n")}`);
 }
-
-const isWorkflow = (value: unknown): boolean =>
-  !!value && typeof value === "object" && (value as { kind?: unknown }).kind === "workflow";
 
 /** `$schema` dropped: it is for editors. */
 function withoutSchema<T extends object>(value: T): Omit<T, "$schema"> {
@@ -254,22 +250,16 @@ export async function composeManifest(dir: string, options: { file?: string } = 
   const warnings: string[] = [threeFileDeprecation(base)];
   const runtime =
     authored.runtime === undefined ? undefined : await runtimeSection(authored.runtime, base, agentFile, files, warnings);
-  let harness: AgentManifestV8["harness"];
-  let requires: HarnessManifestFile["requires"];
   const harnessFile = typeof authored.harness === "string" ? resolve(base, authored.harness) : agentFile;
   const where = relativeTo(harnessFile);
   const raw =
     typeof authored.harness === "string"
       ? await readFileAs(harnessFile, { safeParse: (value) => ({ success: true as const, data: value }) }, where)
       : authored.harness;
-  if (isWorkflow(raw)) {
-    // A flow: its agents are embedded, with their skills by hash; nothing to resolve.
-    harness = parsedAs(withoutSchema(raw as object), WorkflowHarnessSectionSchema, harnessFile, where);
-  } else {
-    const file = parsedAs(raw, HarnessManifestFileSchema, harnessFile, where);
-    requires = file.requires;
-    harness = agentHarness(file, dirname(harnessFile), where, files, warnings);
-  }
+  if (isWorkflowManifest(raw)) throw new ComposeError(harnessFile, `${where}: ${FLOW_REMOVED}`);
+  const file = parsedAs(raw, HarnessManifestFileSchema, harnessFile, where);
+  const requires = file.requires;
+  const harness = agentHarness(file, dirname(harnessFile), where, files, warnings);
   const manifest = parsedAs(
     {
       manifestSchemaVersion: AGENT_MANIFEST_V8_SCHEMA_VERSION,

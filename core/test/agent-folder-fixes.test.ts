@@ -92,10 +92,8 @@ describe("agent folders: fix-its on diagnostics", () => {
     ]);
   });
 
-  it("renames in flow.json and in a subagent's folder, by its path in the uploaded folder", () => {
+  it("renames in a subagent's folder, by its path in the uploaded folder", () => {
     const agent = (name: string, extra = "") => `---\nname: ${name}\ndescription: Does ${name}.\n${extra}---\nDo it.\n`;
-    const flow = compile({ "AGENT.md": "---\nname: brief\ndescription: Writes a brief.\n---\n", "flow.json": '{ "chian": [] }', "agents/writer/AGENT.md": agent("writer") });
-    expect(fixes(flow.diagnostics)).toContainEqual({ kind: "rename_key", file: "flow.json", line: 1, column: 3, from: "chian", to: "chain" });
     const nested = compile({ "AGENT.md": AGENT, "agents/research/AGENT.md": agent("research", "memmory: {}\n") });
     expect(fixes(nested.diagnostics)).toEqual([{ kind: "rename_key", file: "agents/research/AGENT.md", line: 4, column: 1, from: "memmory", to: "memory" }]);
   });

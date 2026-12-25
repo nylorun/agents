@@ -90,7 +90,6 @@ describe("nylorun init and check", () => {
         { fileMatch: ["x.json"], url: "https://example.com/x.json" },
         { fileMatch: ["agents/**/environment.json"], url: `${base}/environment.json` },
         { fileMatch: ["agents/**/runtime.json"], url: `${base}/runtime.3.json` },
-        { fileMatch: ["agents/**/flow.json"], url: `${base}/flow.json` },
         { fileMatch: ["agents/**/mcp.json", "!agents/**/plugins/**"], url: `${base}/mcp.json` },
       ],
     });
@@ -120,7 +119,7 @@ describe("nylorun init and check", () => {
   it("maps the folder files to the JSON Schemas @nylorun/core publishes, at their $id", () => {
     const ids = Object.values(agentFolderJsonSchemas()).map((schema) => schema.$id);
     const urls = schemaMappings("/project", "/project/agents/hello").map((mapping) => mapping.url);
-    expect(urls).toHaveLength(4);
+    expect(urls).toHaveLength(3);
     for (const url of urls) expect(ids).toContain(url);
   });
 

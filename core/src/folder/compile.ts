@@ -25,9 +25,9 @@
  * - `files/**`: copied under `/workspace` when a disk is made.
  * - JSON Schema files: `output.schema.json`, `*.schema.json` and `schemas/**.json`, read when a
  *   path names them.
- * - `agents/<id>/`, `flow.json` and `plugins/<name>/`: subagents, flows (whose `AGENT.md` takes
- *   `inputSchema` and no body) and vendored Agent Plugins, compiled by `nested.ts`, `flow.ts` and
- *   `plugins.ts` through the hooks marked "folder/nested.ts" below.
+ * - `agents/<id>/` and `plugins/<name>/`: subagents and vendored Agent Plugins, compiled by
+ *   `nested.ts` and `plugins.ts` through the hooks marked "folder/nested.ts" below.
+ * - `flow.json`: a flow, which is no longer supported: an error (`flow_removed`).
  *
  * `check` is the whole verdict that needs no Runtime: every schema is checked as JSON Schema and
  * as the engine reads it, a cron and a time zone as the Runtime reads them, the harness and
@@ -42,6 +42,7 @@
  *
  * Any other file is kept with the source and noted.
  */
+import { FLOW_REMOVED } from "../definition/flow-removed.js";
 import type { z } from "zod";
 import {
   AGENT_MANIFEST_V8_SCHEMA_VERSION,
@@ -192,7 +193,6 @@ export const SCHEMA_URLS = {
   ],
   tool: [`${FOLDER_SCHEMAS}tool.json`],
   mcp: [`${FOLDER_SCHEMAS}mcp.json`, AGENT_PLUGINS_MCP_SCHEMA],
-  flow: [`${FOLDER_SCHEMAS}flow.json`],
 } as const;
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const AGENT_KEYS = ["name", "description", "format", "harness", "inputSchema", "outputSchema", "mcpServers", "skills", "memory", "loop", "model", "effort", "roles", "engine", "plugins", "metadata"] as const;
@@ -234,13 +234,14 @@ type Kind =
   | "skill"
   | "file"
   | "schema"
-  | "flow"
   | "nested"
   | "plugin"
   | "engine_text"
   | "subagent_file"
-  | "subagent_flow"
   | "other";
+
+/** What a flow file's error says. */
+const FLOW_REMOVED_FILE = `This is a flow, and ${FLOW_REMOVED}`;
 
 const isEnvFile = (name: string) => name === ".env" || name.startsWith(".env.");
 
@@ -278,13 +279,13 @@ function classify(path: string): { kind: Kind } | { error: string; code: string 
     const stem = base.replace(/\.(?:ya?ml|jsonc|json5)$/, "");
     if (stem !== base && ["runtime", "mcp", "AGENT"].includes(stem))
       return { code: "wrong_syntax", error: `Write this file as ${stem === "AGENT" ? AGENT_FILE : `${stem}.json`}: an agent folder has one syntax per kind of file` };
-    if (path === "flow.json") return { kind: "flow" };
+    if (path === "flow.json") return { code: "flow_removed", error: FLOW_REMOVED_FILE };
     if (base.endsWith(".schema.json")) return { kind: "schema" };
     return { kind: "other" };
   }
-  // agent-folder/4: a subagent is a file, with its flow file and schemas beside it.
+  // agent-folder/4: a subagent is a file, with its schemas beside it.
   if (top === "agents" && segments.length === 2) {
-    if (base.endsWith(".flow.json")) return { kind: "subagent_flow" };
+    if (base.endsWith(".flow.json")) return { code: "flow_removed", error: FLOW_REMOVED_FILE };
     if (base.endsWith(".schema.json")) return { kind: "schema" };
     if (base.endsWith(".md")) return { kind: "subagent_file" };
   }
@@ -334,10 +335,8 @@ export function folderTextPaths(entries: readonly AgentFolderEntry[]): string[] 
       kind.kind === "tool" ||
       kind.kind === "trigger" ||
       kind.kind === "schema" ||
-      kind.kind === "flow" ||
       kind.kind === "engine_text" ||
       kind.kind === "subagent_file" ||
-      kind.kind === "subagent_flow" ||
       (kind.kind === "skill" && entry.path.split("/").length === 3 && entry.path.endsWith(`/${SKILL_ENTRY}`)) ||
       // An agent plugin's manifest (`agent-plugin.ts`).
       entry.path === PLUGIN_MANIFEST_FILE ||
@@ -574,7 +573,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
   const checkSchemaUrl = (file: string, kind: keyof typeof SCHEMA_URLS | "schema", value: unknown, path: readonly PropertyKey[] = ["$schema"]) => {
     const urls: readonly string[] = kind === "schema" ? [] : SCHEMA_URLS[kind];
     if (typeof value === "string" && (urls.includes(value) || (kind === "schema" && /^https?:\/\/json-schema\.org\//.test(value)))) return;
-    const names = { runtime: "runtime.json", tool: "a tool file (tools/<name>.json)", mcp: "mcp.json", flow: "flow.json", schema: "a JSON Schema" };
+    const names = { runtime: "runtime.json", tool: "a tool file (tools/<name>.json)", mcp: "mcp.json", schema: "a JSON Schema" };
     const other = (Object.keys(SCHEMA_URLS) as (keyof typeof SCHEMA_URLS)[]).find((name) => typeof value === "string" && (SCHEMA_URLS[name] as readonly string[]).includes(value));
     const expected = kind === "schema" ? "a JSON Schema dialect, such as https://json-schema.org/draft/2020-12/schema" : urls.join(" or ");
     warn(
@@ -694,32 +693,24 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
     v4Root = !scope && isFolderV4(front.format);
     if (v4Root || v4File) {
       if (v4Root) rootSecrets = rootSecretsOf(front);
-      if (v4Root && [...kinds.values()].includes("flow")) {
-        for (const key of ["tools", "disallowedTools"])
-          if (front[key] !== undefined) {
-            error("flow_refused", `${key} belongs to a model loop: a manifest driven by a flow has none, and each subagent narrows its own`, AGENT_FILE, [key], { key: true });
-            delete front[key];
-          }
-      } else {
-        if (v4Root && (front.tools !== undefined || front.disallowedTools !== undefined)) {
-          libraryFront = JSON.parse(JSON.stringify(front)) as Record<string, unknown>;
-          delete libraryFront.tools;
-          delete libraryFront.disallowedTools;
-        }
-        const httpTools = [...kinds].filter(([, kind]) => kind === "tool").map(([path]) => path.slice("tools/".length, -".json".length));
-        const plugins = v4File
-          ? (scope!.engineFacts!.plugins ?? [])
-          : Array.isArray(front.plugins)
-            ? front.plugins.filter(isPluginName).map((name) => ({ name, tools: pluginTools(name) }))
-            : [];
-        narrowing = narrowFront(front, {
-          role: v4File ? "subagent" : "root",
-          httpTools,
-          plugins,
-          error: (code, message, path, options) => error(code, message, AGENT_FILE, path, options),
-          note: (code, message, path, options) => report("note", code, message, AGENT_FILE, path, options),
-        });
+      if (v4Root && (front.tools !== undefined || front.disallowedTools !== undefined)) {
+        libraryFront = JSON.parse(JSON.stringify(front)) as Record<string, unknown>;
+        delete libraryFront.tools;
+        delete libraryFront.disallowedTools;
       }
+      const httpTools = [...kinds].filter(([, kind]) => kind === "tool").map(([path]) => path.slice("tools/".length, -".json".length));
+      const plugins = v4File
+        ? (scope!.engineFacts!.plugins ?? [])
+        : Array.isArray(front.plugins)
+          ? front.plugins.filter(isPluginName).map((name) => ({ name, tools: pluginTools(name) }))
+          : [];
+      narrowing = narrowFront(front, {
+        role: v4File ? "subagent" : "root",
+        httpTools,
+        plugins,
+        error: (code, message, path, options) => error(code, message, AGENT_FILE, path, options),
+        note: (code, message, path, options) => report("note", code, message, AGENT_FILE, path, options),
+      });
     }
     checkKeys(AGENT_FILE, front, AGENT_KEYS);
     if (typeof front.name !== "string" || front.name === "")
@@ -770,8 +761,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
         if (Object.keys(rest).length > 0) front.mcpServers = rest;
         else delete front.mcpServers;
       }
-      // A flow has no model loop, so nothing to declare: its stages declare their own.
-      if (v3Plugins && ![...kinds.values()].includes("flow")) {
+      if (v3Plugins) {
         const memory = plugin ? pluginMemory(v3Plugins.memory, plugin) : v3Plugins.memory;
         if (memory) front.memory = memory;
         if (v3Plugins.loop) front.loop = v3Plugins.loop;
@@ -875,8 +865,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
     if (trimmed !== "") instructions.push(trimmed);
   }
   if (instructions.length > 0) harness.instructions = instructions;
-  // A flow has no instructions of its own: its stages do.
-  else if (agent?.hasFrontmatter && ![...kinds.values()].includes("flow"))
+  else if (agent?.hasFrontmatter)
     warn(
       "instructions_empty",
       `The agent has no instructions: ${AGENT_FILE}'s body is empty and instructions/ holds none, so the model gets the harness's own instructions only. Write them below the frontmatter`,
@@ -888,13 +877,11 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
   // A subagent file outside agent-folder/4.
   if (!v4Root && !v4File)
     for (const [path, kind] of kinds)
-      if (kind === "subagent_file" || kind === "subagent_flow") {
-        const id = path.slice("agents/".length).replace(/(\.flow\.json|\.md)$/, "");
+      if (kind === "subagent_file") {
+        const id = path.slice("agents/".length, -".md".length);
         error(
           "subagent_file",
-          kind === "subagent_file"
-            ? `agents/${id}.md is a subagent file, which agent-folder/4 reads. Fix: add format: agent-folder/4 to AGENT.md (nylorun migrate folder <dir> --to 4 moves every subagent folder to a file), or write it as agents/${id}/AGENT.md`
-            : `${path} is a subagent's flow file, which agent-folder/4 reads. Fix: add format: agent-folder/4 to AGENT.md, or write it as agents/${id}/flow.json`,
+          `agents/${id}.md is a subagent file, which agent-folder/4 reads. Fix: add format: agent-folder/4 to AGENT.md (nylorun migrate folder <dir> --to 4 moves every subagent folder to a file), or write it as agents/${id}/AGENT.md`,
           path,
         );
       }
@@ -936,9 +923,6 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
         error("engine_format", `memory.index is a key of agent-folder/2: an agent-folder/1 folder always pins its memory index. Fix: ${migrate}`, AGENT_FILE, ["memory", "index"], {
           key: true,
         });
-    } else if ([...kinds.values()].includes("flow")) {
-      if (front.engine !== undefined)
-        error("flow_refused", "engine belongs to a model loop: set it in the AGENT.md of each subagent under agents/ that uses an engine feature", AGENT_FILE, ["engine"], { key: true });
     } else {
       declared = engineDeclarations(front.engine, {
         error: (code, message, path, options) => error(code, message, AGENT_FILE, path, options),
@@ -1023,7 +1007,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
     derivedSlots.set(credential, { slot, file, path, url, ...(at === undefined ? {} : { at }) });
     report("info", "slot_derived", `A ${type} slot ${credential} is derived for ${url}`, file, path, { pointer: pointerOf(["runtime", "secrets", credential]), at });
   };
-  // agents/, flow.json and plugins/ (folder/nested.ts): hooked in below.
+  // agents/ and plugins/ (folder/nested.ts): hooked in below.
   const parts = folderParts({
     scope,
     entries: byPath,
@@ -1353,11 +1337,11 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
   const seeded: Record<string, string> = {};
   for (const [path, kind] of kinds) if (kind === "file") seeded[path.slice("files/".length)] = `sha256:${byPath.get(path)!.sha256}`;
 
-  // --- agents/, flow.json and plugins/ (folder/nested.ts) ----------------------------------
-  if (!parts.compose()) return finish(v3 ? 3 : format, diagnostics);
+  // --- agents/ and plugins/ (folder/nested.ts) ----------------------------------
+  parts.compose();
 
   // --- The engine blocks the agent gets (agent-folder/2) ------------------------------------
-  if (declared && harness.kind !== "workflow") {
+  if (declared) {
     const facts = engineFacts();
     const loop = isObject(harness.loop) && (harness.id === undefined || harness.id === DEFAULT_HARNESS) ? harness.loop : {};
     const memory = isObject(harness.memory) ? harness.memory : undefined;

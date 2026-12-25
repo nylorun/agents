@@ -1,9 +1,7 @@
 /**
- * The Record seam of the Harness API: core's journal for the effects of a run, and of a workflow
- * segment the Runtime runs itself (`flows/host.ts`), which journals through the same calls so a
- * flow's effects are what they were when a harness ran it. `recordIntent`
+ * The Record seam of the Harness API: core's journal for the effects of a run. `recordIntent`
  * journals an effect before anything runs it, and either answers it from the journal, hands it
- * to core's own executors (flow work, delegation), tells its caller to `execute` it (model calls;
+ * to core's own executors (delegation), tells its caller to `execute` it (model calls;
  * an agent's tool call whose target the session has, protocol 15: an `mcp` tool it discovered
  * and the turn leaves enabled, by `{server, tool}`; a `sandbox` operation when it has a sandbox;
  * a `harness` tool), or fails a tool call it cannot run (no target, as an author's code tool has;
@@ -35,12 +33,6 @@ import {
 import type { EventPayload, EventWriter } from "@nylorun/core/contracts";
 import { isSandboxToolName } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
-import {
-  isFlowEffect,
-  isFlowToolEffect,
-  settleAgentEffect,
-  type FlowEffect,
-} from "../core/flow-host.js";
 import { sessionSandboxSpec } from "../sandbox/share.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { checkEntry } from "../record/index.js";
@@ -52,11 +44,10 @@ import { findServer } from "../mcp/pool.js";
 import { httpToolRemoved } from "@nylorun/core/define";
 import { ownedSession, type Lease, type Session, type TenantContext } from "../tenant/context.js";
 import {
+  flowCallFailed,
   isGateToolEffect,
-  linkedOutcome,
   recoversModelCalls,
   recoversToolCalls,
-  resolveNewFlowEffect,
 } from "../tenant/effects.js";
 import {
   assistantMessage,
@@ -139,7 +130,7 @@ export async function recordIntent(
   const request = effect as HostEffect;
   // Read before the transaction: the first read of the Tenant may create the key.
   const key = await traceKey(ctx.store);
-  const answer = await ctx.store.tx(async (t): Promise<IntentAnswer | "flow"> => {
+  return ctx.store.tx(async (t): Promise<IntentAnswer> => {
     const s = await ownedSession(t, lease, request.sessionId);
     if (s.status === "cancelled" || s.activeTurnId !== request.turnId) throw TURN_CANCELLED();
     // A tool call's span context, kept on its row.
@@ -178,21 +169,20 @@ export async function recordIntent(
       // A tool call a crash, a shutdown or a lost gate hop interrupted.
       if (existing.status === "invoking" && existing.request.kind === "tool")
         return resend(t, s, existing, recoversToolCalls(ctx));
-      if (request.kind === "agent" && existing.status === "pending" && existing.agentSessionId) {
-        const agent = await t.get<Session>("sessions", existing.agentSessionId);
-        const outcome = await linkedOutcome(t, existing, agent);
-        if (outcome) {
-          await settleAgentEffect({ t, effect: existing as FlowEffect, outcome });
-          return { status: "completed", outcome };
-        }
-      }
       return {
         status: existing.status === "uncertain" || existing.status === "invoking" ? "uncertain" : "pending",
       };
     }
-    if (request.kind === "agent" || isFlowToolEffect(request)) return "flow";
     if (request.kind !== "model" && effectRequestHash(request) !== requestHash)
       throw new HarnessApiError("invalid", "The request hash does not match the request");
+    if (request.kind === "agent") {
+      // A call of a flow, which an older harness still asks the Runtime to run: it fails to the
+      // model, and nothing runs.
+      const outcome = flowCallFailed(request);
+      const at = new Date().toISOString();
+      await t.put("effects", request.effectId, { request, requestHash, status: "completed", outcome, startedAt: at, settledAt: at });
+      return { status: "completed", outcome };
+    }
     if (request.kind === "inputs") {
       // The messages steered into the running turn, taken before a step: journaled with
       // what was taken, empty or not, so a replay takes the same messages at the same step.
@@ -329,9 +319,6 @@ export async function recordIntent(
     if (request.kind === "tool") await recordToolStarted(t, s, row, coreIn(scope));
     return { status: "execute", ...(row.traceparent ? { traceparent: row.traceparent } : {}) };
   });
-  if (answer !== "flow") return answer;
-  if (!isFlowEffect(request)) return { status: "pending" };
-  return resolveNewFlowEffect(ctx, request, signal, lease);
 }
 
 /**

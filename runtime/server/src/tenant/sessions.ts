@@ -2,14 +2,14 @@
  * What every session read says of the session itself (`session-open.ts` adds its agent and
  * workspace): its status, waits, model and uncertain effects.
  */
-import { aggregateWaits, isWorkflowManifest } from "../core/flow-host.js";
+import { isWorkflowManifest } from "@nylorun/core/define";
 import type { Tx } from "../store/types.js";
 import { harnessOf, type Session } from "./context.js";
 import { sessionModelRecordOf } from "./session-model.js";
 
 /** The session's own state, as `GET`/`PUT /v1/sessions/{id}` answer it. */
 export async function sessionStateView(t: Tx, s: Session): Promise<Record<string, unknown>> {
-  let waits: unknown = Array.isArray(s.waits)
+  const waits: unknown = Array.isArray(s.waits)
     ? s.waits.map((call: any) => ({
         invocationId: call.invocationId,
         interaction: call.interaction,
@@ -17,10 +17,6 @@ export async function sessionStateView(t: Tx, s: Session): Promise<Record<string
         status: call.status,
       }))
     : s.waits;
-  if (isWorkflowManifest(s.manifest)) {
-    const aggregated = await aggregateWaits({ t, workflowSessionId: s.id });
-    if (aggregated.length > 0) waits = aggregated;
-  }
   const uncertain = await t.effectsForSession<any>(s.id, {
     statuses: ["uncertain"],
   });

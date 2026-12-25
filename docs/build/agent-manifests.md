@@ -120,7 +120,6 @@ support/
 ├── *.schema.json         JSON Schemas, such as output.schema.json
 ├── agents/<id>.md        a subagent (agent-folder/4)
 ├── agents/<id>/          a subagent as a folder (agent-folder/3 and older)
-├── flow.json             makes the folder a flow
 ├── plugins/<name>/       a vendored Agent Plugin
 ├── plugin.json           makes the folder an agent plugin (agent manifest v9)
 ├── .nyloignore           what packing leaves out
@@ -186,12 +185,10 @@ Answer with one label (bug, feature, question or docs), a priority from p0
 | `description`              | Required. A non-empty string, at most the Tenant's `manifestDescriptionChars` (1024 by default), checked at publish.                                                                                                         |                               | `description`                                    |
 | `format`                   | `agent-folder/1` to `agent-folder/4`, or `1` to `4`. See [Formats](#formats).                                                                                                                                                | `agent-folder/1`              |                                                  |
 | `harness`                  | A harness id: a lowercase letter, then 1 to 62 lowercase letters, digits and `-`. Any harness other than `nylorun` needs a `runtime.json` of kind `pod` with an `image`. See [Harness](harness.md).                           | `nylorun`                     | `harness.id`                                     |
-| `inputSchema`              | A flow's input: a path to a [JSON Schema file](#schema-files), or the schema inline. A flow only; elsewhere it is `input_schema_refused`. See [Flows](#flows).                                                                | None                          | `harness.inputSchema`                            |
 | `outputSchema`             | A path to a [JSON Schema file](#schema-files), or the schema inline.                                                                                                                                                         | None                          | `harness.outputSchema`                           |
 | `mcpServers`               | This agent's settings for each server of `mcp.json`. See [This agent's settings](#this-agents-settings).                                                                                                                    | None                          | `harness.mcpServers.<server>.deferred`, `.tools` |
 | `skills`                   | This agent's settings for each skill of `skills/`: the `secrets` its scripts read. See [skills/](#skills). In a subagent file, the list of the library's skills it gets.                                                     | None                          | `harness.skills.<name>.secrets`                  |
 | `tools`, `disallowedTools` | `agent-folder/4`: the only library tools this agent gets, and the ones it doesn't, by name. See [Subagent files](#subagent-files).                                                                                          | Every library tool it can use | `harness.engine.plugins`, `harness.tools`        |
-| `flow`                     | `agent-folder/4`, a subagent file: the flow file that drives it, such as `./research.flow.json`.                                                                                                                             | None                          | The subagent's `kind: "workflow"`                |
 | `engine`                   | `agent-folder/2`: the engine features the agent gets. `agent-folder/3` and `4`: only `outputs` and `toolSearch`. See [Engine features](#engine-features).                                                                   | None                          | `harness.engine`                                 |
 | `plugins`                  | `agent-folder/3` and `4`: the Runtime's plugins the agent uses, by name. See [The Runtime's plugins](#the-runtimes-plugins).                                                                                                | None                          | `harness.engine.plugins`                         |
 | `model`                    | The model the agent runs on, as `<provider>/<model>`, such as `anthropic/claude-sonnet-4-5`, at most 200 characters. Any other shape is `value_invalid`. See [The agent's model](#the-agents-model).                         | The Tenant's model            | `harness.model`                                  |
@@ -209,8 +206,7 @@ per file, in natural order: `2-style.md` before `10-tone.md`. Leading and
 trailing blank lines are trimmed and nothing else is changed. An empty file
 adds no instruction, and an agent with no instruction at all is an
 `instructions_empty` warning. `instructions/` holds Markdown files only, with
-no subfolders. See [Instructions](instructions.md). A flow's `AGENT.md` has
-frontmatter only: see [Flows](#flows).
+no subfolders. See [Instructions](instructions.md).
 
 ### The agent's model
 
@@ -470,7 +466,7 @@ compiler leaves out of the manifest.
 Without `runtime.json`, the agent has no sandbox (kind `none`). A folder
 without one that still needs a runtime section, for a
 [derived slot](#secret-slots) or `files/`, compiles with `{ "kind": "none" }`
-plus those. Each session owns its sandbox; its subagents and flow steps run on
+plus those. Each session owns its sandbox; its subagents run on
 it, and need the same sandbox settings while they run at once. See
 [Sandboxes](../run/sandboxes.md).
 
@@ -723,7 +719,6 @@ compiler leaves it out of the manifest. Each kind of file has a JSON Schema
 | `AGENT.md` frontmatter                     | [`/schemas/agent-folder/v1/agent-md.9.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.9.json)                                                                                                         |
 | `runtime.json`                             | [`/schemas/agent-folder/v1/runtime.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/runtime.3.json), or [`/schemas/runtime-manifest/v1.3.json`](https://docs.nylorun.com/schemas/runtime-manifest/v1.3.json) |
 | `mcp.json`                                 | [`/schemas/agent-folder/v1/mcp.json`](https://docs.nylorun.com/schemas/agent-folder/v1/mcp.json), or Agent Plugins' `mcp.schema.json`                                                                                  |
-| `flow.json`                                | [`/schemas/agent-folder/v1/flow.json`](https://docs.nylorun.com/schemas/agent-folder/v1/flow.json)                                                                                                                     |
 | An agent plugin's `AGENT.md` frontmatter   | [`/schemas/agent-folder/v1/agent-plugin-md.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.3.json)                                                                                             |
 | `environment.json`                         | [`/schemas/agent-folder/v1/environment.json`](https://docs.nylorun.com/schemas/agent-folder/v1/environment.json) |
 
@@ -733,8 +728,8 @@ a schema that is not one of these, is a `schema_url` warning, and the file is
 read by its path either way. The schemas are also in `@nylorun/core`, as
 `@nylorun/core/schemas/agent-folder-<kind>.json`.
 
-`nylorun init agents/hello` maps `agents/**/runtime.json`,
-`agents/**/flow.json` and `agents/**/mcp.json` (outside `plugins/`) to their
+`nylorun init agents/hello` maps `agents/**/runtime.json`
+and `agents/**/mcp.json` (outside `plugins/`) to their
 schemas in `.vscode/settings.json`.
 
 ## Secret slots
@@ -826,10 +821,6 @@ skill the root gives secrets; naming one of the last two is
 `tools` and `disallowedTools` too. `nylorun check <dir> --json` shows what each
 subagent gets.
 
-`flow: ./<id>.flow.json` drives a subagent with that [flow](#flows), whose
-stages are the sibling files under `agents/`; its file has no body. Each file
-under `agents/` is also a subagent of the root agent.
-
 Files written for Claude Code or Cursor read here. A `model` of
 `<provider>/<model>` is the subagent's own; `inherit` is dropped, and Claude
 Code's `sonnet`, `opus` and `haiku` are noted (`host_key`) and ignored, so the
@@ -857,47 +848,6 @@ agent folder without what belongs to the folder it is in:
 | `format`, `harness`, `memory` or `loop` in its `AGENT.md`           | `nested_refused`: it runs in the outer agent's harness. Under `agent-folder/2` it may declare `engine:`, a subset of the outer agent's. A subagent may name its own `model`. |
 | `agents/` of its own                                                | `subagent_depth`: subagents nest one level deep.                                                                                                      |
 | A credential on its MCP servers, or `secrets` on its skills         | `credential_unsupported`: only the outer agent's servers and skills get them.                                                                         |
-
-A subagent folder with its own `flow.json` is a flow offered as a tool, and its
-stages name the agents under its own `agents/`: see [A flow](#a-flow).
-
-## Flows
-
-`flow.json` makes a folder a [flow](flows.md) (`harness.kind: "workflow"`). A
-flow runs in the Runtime only as a tool an agent calls: put the flow in a
-subagent, `agents/<id>/flow.json` (or `agents/<id>.md` with
-`flow: ./<id>.flow.json` in `agent-folder/4`). A folder with `flow.json` at its
-root still compiles, and its publish is refused (`400 manifest_is_flow`).
-
-`flow.json` holds one node, the flow's root. Each node has exactly one of
-these keys, and an optional `id`:
-
-| Node                                                | Runs                                                                 | Builder                 |
-| --------------------------------------------------- | -------------------------------------------------------------------- | ----------------------- |
-| `{ "agent": "<id>" }`                               | The agent `<id>` of the flow's `agents/`.                            | An agent stage          |
-| `{ "chain": [ … ] }`                                | Each node in order, each one's output the next one's input.          | [Pipe](pipe.md)         |
-| `{ "switch": { "cases": { … }, "default": … } }`    | The one case the previous stage's output names.                      | [Switch](switch.md)     |
-| `{ "parallel": { "<key>": … } }`                    | Each named branch at once, on the same input.                        | [Parallel](parallel.md) |
-| `{ "map": { "each": … } }`                          | The node once per item of the previous stage's output.               | [Map](map.md)           |
-| `{ "loop": { "run": …, "verify": …, "max": <n> } }` | `run`, then `verify`, until it passes or `max` runs. `verify` is `{ "agent": "<id>" }`. | [Loop](loop.md) |
-
-`{ "tool": "<name>" }`, an HTTP stage or verifier, is `http_tool_removed`: make
-it an agent whose MCP server has the tool.
-
-Every `flow.json` of a flow names its stages from the flow's one `agents/`, by
-id. An `agents/<id>/` with its own `flow.json` inside a flow is a sub-flow over
-the same agents, so it has no `agents/` of its own (`flow_namespace`), and a
-sub-flow that runs itself is `flow_cycle`. An id with no agent is
-`agent_unknown`, with a did-you-mean. An agent of the flow's `agents/` that no
-`flow.json` names is an `agent_unused` warning, and is left out of the
-manifest.
-
-The flow's `AGENT.md` has frontmatter only (`flow_body`), and may set
-`inputSchema`, the flow's input. A flow has no `instructions/`, `mcp.json`,
-`skills/` or `plugins/` of its own, and its `AGENT.md` no `mcpServers`,
-`skills` or `memory` (`flow_refused`): each of its agents has its own. Give the
-flow a `description`: the calling agent's model reads it to decide when to call
-it.
 
 ## Plugins
 
@@ -987,8 +937,7 @@ server whose name the agent already has is `plugin_duplicate`. A `plugin.json`
 field Agent Plugins 1.0.0 does not have is a `plugin_unknown_key` warning.
 Hooks, commands, a plugin's `agents/*.md` and its other files are the
 package's (`plugin_part_ignored`): kept with the source and mounted with the
-plugin, never run. A flow takes no plugins: vendor a plugin in the agent that
-uses it.
+plugin, never run.
 
 ## Agent plugin folders
 
@@ -1124,11 +1073,9 @@ the source.
 | `AGENT.md` body, then `instructions/*.md`                | `harness.instructions`, one string per file                                        |
 | `AGENT.md` `outputSchema`, `loop`, `model`, `effort`, `roles` | `harness.outputSchema`, `harness.loop`, `harness.model`, `harness.effort`, `harness.roles` |
 | `AGENT.md` `engine`, `plugins`                           | `harness.engine`, with `harness.engine.plugins` and `harness.engine.blocks`        |
-| `AGENT.md` `inputSchema` (a flow)                        | `harness.inputSchema`                                                              |
 | `mcp.json`, with `AGENT.md` `mcpServers`                 | `harness.mcpServers`, `credential` from `${NAME}`                                  |
 | `skills/<name>/`, with `AGENT.md` `skills`               | `harness.skills.<name>`, with `files` by hash and `secrets`                        |
 | `agents/<id>.md` or `agents/<id>/`                       | `harness.tools[]`, an agent used as a tool named `<id>`                            |
-| `flow.json`, with `agents/`                              | `harness.kind: "workflow"`, `harness.root` and `harness.agents`                    |
 | `plugins/<name>/`                                        | Its skills and MCP servers, labelled with the plugin, and `harness.plugins`        |
 | `runtime.json`, after `extends`                          | `runtime`                                                                          |
 | A derived slot                                           | `runtime.secrets.<name>`                                                           |
@@ -1194,7 +1141,7 @@ compiles to this document, which `nylorun apply --dry-run` prints:
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`            | The harness that runs the loop. Default `nylorun`, ours. Another needs `runtime.kind: "pod"` with an `image`. See [Harness](harness.md). |
 | `instructions`  | Strings, in order. See [Instructions](instructions.md).                                                                                   |
-| `tools`         | Agents used as tools, each embedding its agent or flow. See [Subagents](subagents.md).                                                   |
+| `tools`         | Agents used as tools, each embedding its agent. See [Subagents](subagents.md).                                                   |
 | `skills`        | Skills by name, each with its files by hash and the `secrets` its scripts read. See [Skills](skills.md).                                 |
 | `mcpServers`    | Remote MCP servers by name, each with the `credential` slot it authenticates with. See [MCP](mcp.md).                                    |
 | `plugins`       | The Agent Plugins folded in, with the `files` of those mounted whole. See [Plugins](plugins.md).                                         |
@@ -1204,9 +1151,7 @@ compiles to this document, which `nylorun apply --dry-run` prints:
 | `engine`        | The engine features it declares, as `agent-folder/2` and later compile them.                                                              |
 | `memory`        | Not in this release: refused at publish (`builtin_unavailable`).                                                                          |
 
-A flow's `harness` section is `kind: "workflow"` with `root` and `agents`
-instead. It is refused as an agent's own body (`400 manifest_is_flow`): embed
-it in a `harness.tools` entry of an agent. A tool with `http` is refused
+A tool with `http` is refused
 (`400 http_tools_removed`).
 
 The Runtime checks the two sections against each other when it publishes, and
@@ -1264,7 +1209,7 @@ There is no `engine`, `loop`, `memory`, `roles` or `id` under `plugin`. The
 Runtime lowers the document to the v8 manifest it runs: a version's `manifest`
 is the lowered body, its `document` the v9 document as published, and its
 `hash` the document's. One that does not lower is `400`, naming each reason
-(`details.issues`). A flow is not v9: it stays v8. `nylorun-memory`,
+(`details.issues`). `nylorun-memory`,
 `nylorun-triggers` and `runtime.selfWake` are not in this release: they are
 refused (`builtin_unavailable`).
 `client.agents.publish` and `plan` take a v9 document, lower it to check it,
@@ -1318,7 +1263,7 @@ one.
 | `reserved_directory`                                                                                   | A file `instructions/`, `skills/`, `schemas/`, `agents/` or `plugins/` does not take, such as `instructions/notes.txt`.                                                                      |
 | `path_invalid`, `path_case`, `path_duplicate`, `path_refused`                                          | A path with `..`, `\`, control characters, or not in NFC; two paths that differ only in case; `.git/` or `node_modules/`.                                                                   |
 | `file_missing`                                                                                         | A file the folder lists whose bytes the compiler was not given.                                                                                                                             |
-| `http_tool_removed`                                                                                    | A `tools/<name>.json`, or a flow stage or loop `verify` that names a tool. Serve the tool from a remote MCP server.                                                                        |
+| `http_tool_removed`                                                                                    | A `tools/<name>.json`. Serve the tool from a remote MCP server.                                                                        |
 | `virtual_sandbox_removed`                                                                              | `"kind": "virtual"` in `runtime.json`.                                                                                                                                                      |
 | `mcp_type`, `mcp_invalid`                                                                              | A server with no `type`, `stdio`, `ws` or `http`, or with no `url`.                                                                                                                         |
 | `credential_placement`, `credential_default`, `credential_name`, `credential_twice`, `credential_urls` | A `${NAME}` the compiler cannot bind to a slot. See [Credentials](#credentials).                                                                                                            |
@@ -1332,9 +1277,9 @@ one.
 | `format_unsupported`, `engine_format`, `v3_key`, `v3_refused`                                          | A `format` other than 1 to 4; `engine:` or `memory.index` in `agent-folder/1`; `plugins:` before `agent-folder/3`; a key the Runtime's plugins replace. See [Formats](#formats).            |
 | `engine_subset`, `engine_text_missing`, `engine_text_empty`                                            | A subagent's `engine:` beyond its parent's; an `engine.instructions` file that is missing or empty.                                                                                          |
 | `plugin_unknown`, `plugin_needs_computer`, `plugin_subset`, `tool_unknown`, `server_reserved`, `skill_reserved` | A Runtime plugin's name, sandbox, subagent subset, tool, server name or skill name gone wrong. See [The Runtime's plugins](#the-runtimes-plugins).                               |
-| `flow_invalid`, `flow_body`, `flow_refused`, `flow_namespace`, `flow_cycle`                            | A `flow.json` node that is not valid, a flow's `AGENT.md` with a body, what a flow does not take, `agents/` in a sub-flow, or a sub-flow that runs itself. See [Flows](#flows).             |
-| `agent_unknown`, `agent_name`, `tool_twice`, `input_schema_refused`                                    | A stage that names no agent, an `agents/<id>/` with a bad id, two subagents of one name, or `inputSchema` on an agent that is not a flow.                                                  |
-| `nested_refused`, `subagent_depth`, `credential_unsupported`                                           | What a subagent or a flow's agent does not take. See [Subagent folders](#subagent-folders).                                                                                                 |
+| `flow_removed`                                                                                         | A `flow.json`, or `flow` in a subagent file. Flows are no longer supported: see the [migration notes](../upgrading/migration.md#flows-removed). |
+| `agent_name`, `tool_twice`, `input_schema_refused`                                    | An `agents/<id>/` with a bad id, two subagents of one name, or `inputSchema`, which was a flow's.                                                  |
+| `nested_refused`, `subagent_depth`, `credential_unsupported`                                           | What a subagent does not take. See [Subagent folders](#subagent-folders).                                                                                                 |
 | `subagent_folder`, `subagent_file`, `library_unknown`                                                  | A folder under `agents/` in `agent-folder/4`, a subagent file in an older format, or a narrowing name the library doesn't hold. See [Subagent files](#subagent-files).                      |
 | `plugin_invalid`, `plugin_duplicate`                                                                   | A vendored plugin without a valid `plugin.json`, or a skill or server name the agent already has. See [Plugins](#plugins).                                                                  |
 | `runtime_json_replaced`                                                                                | An agent plugin folder with a `runtime.json`. See [environment.json](#environmentjson). |
@@ -1356,7 +1301,6 @@ A warning never stops a publish.
 | `loop_key`                   | A `loop` key the `nylorun` harness does not read.                                                                                 |
 | `instructions_empty`         | An agent with no instructions.                                                                                                    |
 | `sandbox_undeclared`         | `agent-folder/2` with a sandbox and no `engine.sandbox`.                                                                          |
-| `agent_unused`               | An agent of a flow's `agents/` that no `flow.json` names. It is left out of the manifest.                                         |
 | `plugin_unknown_key`         | A `plugin.json` field Agent Plugins 1.0.0 does not have.                                                                          |
 | `plugin_mcp_invalid`, `plugin_mcp_server_skipped`, `plugin_skill_skipped` | A vendored plugin's part that is skipped. See [Plugins](#plugins).                                              |
 
@@ -1375,8 +1319,7 @@ fails a publish only on what depends on the Tenant or on this release:
 * Files the Runtime does not hold (`definition_files_missing`).
 * Folder limits the Tenant set lower than the defaults (see [Limits](#limits)).
 * Memory, triggers and `selfWake`, not in this release
-  (`400 builtin_unavailable`), and a flow at the folder's root
-  (`400 manifest_is_flow`). `publishFolder` in the SDK refuses the first
+  (`400 builtin_unavailable`). `publishFolder` in the SDK refuses the first
   before sending.
 
 Run `npx nylorun apply <dir> --dry-run` to see them before a publish. The plan
@@ -1388,7 +1331,7 @@ lists each among its `errors`.
 
 * Renames an unknown key that has exactly one did-you-mean, where it is, and
   keeps every other byte. This covers `AGENT.md`, a `SKILL.md`,
-  `runtime.json`, `mcp.json`, `flow.json` and a JSON Schema's keywords.
+  `runtime.json`, `mcp.json` and a JSON Schema's keywords.
 * Makes CRLF line ends LF.
 * Moves `secrets` from a `SKILL.md` to `AGENT.md`'s `skills` block.
 
@@ -1532,7 +1475,7 @@ into a file that lists exactly what it had, and moves what it held into the
 library. `--to plugin` adds `plugin.json`, turns `runtime.json` into
 [`environment.json`](#environmentjson), and makes the folder an
 [agent plugin](#agent-plugin-folders); it stops on what `runtime.json` sets that
-is not the computer, and on a flow and on subagent
+is not the computer, and on subagent
 folders (move them to `agent-folder/4` first).
 
 In code, `folderOfManifest(manifest)` from `@nylorun/agents` is the converter
@@ -1637,67 +1580,6 @@ derived. A smaller version, with no `runtime.json`, so that its slot is
 derived, is
 [`examples/agents/triage`](https://github.com/nylorun/agents/tree/main/examples/agents/triage)
 in the `nylorun/agents` repository.
-
-### A flow
-
-```text
-lead/
-├── AGENT.md
-└── agents/brief/
-    ├── AGENT.md
-    ├── flow.json
-    └── agents/
-        ├── researcher/AGENT.md
-        └── writer/AGENT.md
-```
-
-<!-- doc-test: folder lead AGENT.md -->
-```markdown title="lead/AGENT.md"
----
-name: lead
-description: Answers a question about a topic with a short brief.
----
-Pass the topic the person names to brief, and answer with its brief.
-```
-
-<!-- doc-test: folder lead agents/brief/AGENT.md -->
-```markdown title="lead/agents/brief/AGENT.md"
----
-name: brief
-description: Researches a topic, then writes a short brief on it. Give it the topic as the task.
----
-```
-
-<!-- doc-test: folder lead agents/brief/flow.json -->
-```json title="lead/agents/brief/flow.json"
-{ "chain": [{ "agent": "researcher" }, { "agent": "writer" }] }
-```
-
-<!-- doc-test: folder lead agents/brief/agents/researcher/AGENT.md -->
-```markdown title="lead/agents/brief/agents/researcher/AGENT.md"
----
-name: researcher
-description: Lists what matters about the topic.
----
-List the five facts about the topic a newcomer most needs, each with one sentence of context.
-```
-
-<!-- doc-test: folder lead agents/brief/agents/writer/AGENT.md -->
-```markdown title="lead/agents/brief/agents/writer/AGENT.md"
----
-name: writer
-description: Writes the brief.
----
-Write a brief of at most 200 words from the facts you are given, for a reader new to the topic.
-```
-
-`lead` calls `brief` with `{ "task": "…" }`. The Runtime runs the flow in a
-session of its own, linked to the call: it sends the task to `researcher`,
-then `researcher`'s answer to `writer`, whose answer is the tool's result. A
-flow that uses every node is
-[`examples/agents/repo-brief-folder`](https://github.com/nylorun/agents/tree/main/examples/agents/repo-brief-folder)
-in the `nylorun/agents` repository: a switch, a map, a parallel stage and a
-loop, in a sub-flow.
 
 ### An agent used as a tool
 

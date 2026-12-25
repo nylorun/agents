@@ -390,7 +390,7 @@ Which secret of a session's vault each MCP server of an agent version would get,
 POST /v1/tenant/credential-coverage
 ```
 
-For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own, its agents used as tools' and a flow's agents'), the credential session `session` would send running it: its secret bound to the URL (`covered`), or none (`missing`).
+For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own and its agents used as tools'), the credential session `session` would send running it: its secret bound to the URL (`covered`), or none (`missing`).
 
 <a id="tag-mcp-servers"></a>
 

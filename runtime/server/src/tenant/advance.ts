@@ -1,8 +1,7 @@
 /**
  * The advance: the Tenant's `WorkerHandlers.advance`. It takes ownership
- * of the session, runs one segment of its turn (an agent's in a harness, a workflow's in this
- * process with the Runtime's own flow engine) and settles the result — status, checkpoint,
- * `turn.*` events, linked-workflow wakes and fail-fast sibling cancels — then releases ownership.
+ * of the session, runs one segment of its turn in a harness and settles the result — status, checkpoint
+ * and `turn.*` events — then releases ownership.
  *
  * Ownership:
  * - **Take.** One transaction takes the lease (`Tx.takeOwnership`). A live lease held by
@@ -26,11 +25,8 @@
  * session's MCP servers, runs the engine and reports how it ended, and the advance settles
  * that exactly as it settled the engine's result.
  *
- * A workflow session's segment never goes to a harness: a flow is something an agent calls, and
- * the Runtime runs it (`runFlowSegment`). The flow engine (`flows/`) resolves its effects through
- * the same journal a harness's run reaches (`flows/host.ts`), so its effect ids, request hashes,
- * rows and events are the ones a turn journaled while our harness ran flows, and core renews the
- * lease for the whole segment.
+ * Flows are no longer supported: a segment of a flow's session, which an older Runtime left running,
+ * fails its turn.
  *
  * Session outcomes never throw out of `advance`: a segment that throws is settled as a
  * failed turn. Only infrastructure errors (the Session Store is unreachable) throw, and the
@@ -45,24 +41,9 @@
  * already recorded; an `ownership.lost` leaves the session to the advance that owns it.
  */
 import { runDurable, type DurableCheckpoint } from "@nylorun/harness/run";
-import {
-  DEFAULT_FLOW_VALUE_CHARS,
-  runFlowDurable,
-  type FlowCheckpoint,
-} from "../flows/index.js";
-import { flowHost } from "../flows/host.js";
-import { flowLimitsOf } from "../core/limits.js";
-import { readRuntimeLimits } from "./runtime-limits.js";
-import { bulkOutcomes } from "../harness-api/record.js";
-import type { JsonValue } from "@nylorun/core/define";
+import { flowRefusal, isWorkflowManifest } from "@nylorun/core/define";
 import type { EventPayload, EventWriter } from "@nylorun/core/contracts";
 import { redactTokens } from "../harness-api/redact.js";
-import {
-  aggregateWaits,
-  cancelSiblingWork,
-  isWorkflowManifest,
-  wakeLinkedWorkflow,
-} from "../core/flow-host.js";
 import type { AdvanceResult } from "../execution/types.js";
 import type { TurnOutput } from "@nylorun/core/harness-api";
 import { isOwnershipLost, ownedTx } from "../store/ownership.js";
@@ -81,7 +62,7 @@ import {
   withTranscript,
   type TranscriptUpdate,
 } from "./history.js";
-import { command, startQueuedTurn } from "./commands.js";
+import { startQueuedTurn } from "./commands.js";
 import { dropRunGrant, grantRun, rootAgentOf, type RunOf } from "./run-grants.js";
 import { startHeartbeat } from "../harness-api/renew.js";
 import { buildTurnStart, startSegment, type SegmentStart } from "../harness-api/start.js";
@@ -121,9 +102,7 @@ function stopIfLeaving(signal: AbortSignal): void {
   if (kind === "shutdown" || kind === "ownership.lost") throw new SegmentStopped(kind);
 }
 
-type SegmentResult =
-  | Awaited<ReturnType<typeof runDurable>>
-  | Awaited<ReturnType<typeof runFlowDurable>>;
+type SegmentResult = Awaited<ReturnType<typeof runDurable>>;
 
 /** No harness took the segment (`HarnessApiServer.offer`): the advance is retried later. */
 class HarnessUnavailable extends Error {
@@ -181,7 +160,7 @@ export async function advance(
   try {
     await grantRun(ctx, lease, run);
     if (isWorkflowManifest(taken.session.manifest))
-      await runFlowSegment(ctx, lease, taken.session, controller, placed);
+      await settleFailure(ctx, lease, taken.session, new Error(flowRefusal(taken.session.manifest)));
     else
       await runRemoteSegment(ctx, lease, taken.session, controller, run, () => heartbeat.stop(), placed);
   } catch (error) {
@@ -415,53 +394,6 @@ async function runRemoteSegment(
   }
 }
 
-/**
- * Runs one segment of a workflow session in this process and settles it as a harness's run is
- * settled: the flow engine over the Runtime's journal (`flows/host.ts`), held to the Tenant's
- * Runtime limits `flowMapItems` and `flowLoopIterations`. No harness takes it, so core renews the
- * lease throughout. Throws only `ownership.lost`, `SegmentStopped` and infrastructure errors.
- */
-async function runFlowSegment(
-  ctx: TenantContext,
-  lease: Lease,
-  started: Session,
-  controller: AbortController,
-  placed: Placed
-): Promise<void> {
-  const { signal } = controller;
-  if (started.environmentId !== undefined) placed.environment = started.environmentId;
-  try {
-    const segment = await ownedTx(ctx.store, lease.sessionId, lease.epoch, async (t, current: Session) => ({
-      current,
-      limits: await readRuntimeLimits(t),
-      // The segment's settled effects, which it replays without asking the journal again.
-      outcomes: current.checkpoint ? await bulkOutcomes(t, current, current.checkpoint) : [],
-    }));
-    const { current } = segment;
-    const result = await runFlowDurable({
-      manifest: current.manifest,
-      checkpoint: current.checkpoint as FlowCheckpoint,
-      host: flowHost({ ctx, lease, signal }, segment.outcomes),
-      signal,
-      limits: flowLimitsOf(segment.limits),
-      valueChars: hostTuning().engine.flowValueChars ?? DEFAULT_FLOW_VALUE_CHARS,
-    });
-    stopIfLeaving(signal);
-    if (
-      signal.reason instanceof AdvanceDeadlineError &&
-      (result.status === "cancelled" || result.status === "failed")
-    )
-      await settleFailure(ctx, lease, started, signal.reason);
-    else await settle(ctx, lease, started, result);
-  } catch (error) {
-    if (isOwnershipLost(error) || error instanceof SegmentStopped) throw error;
-    stopIfLeaving(signal);
-    // A segment stopped by its deadline fails with the deadline, not the abort it caused.
-    const deadline = signal.aborted && signal.reason instanceof AdvanceDeadlineError;
-    await settleFailure(ctx, lease, started, deadline ? signal.reason : error);
-  }
-}
-
 /** The error an engine threw in the harness, as it would have been thrown here. */
 function thrownError(thrown: NonNullable<TurnOutput["thrown"]>): Error {
   const error = new Error(thrown.message);
@@ -490,7 +422,7 @@ function resultOf(output: TurnOutput, segment: SegmentStart): SegmentResult {
   if (state !== undefined && transcriptShadow() && ours(current))
     state = withTranscript(state, applyUpdates(segment.transcript, output.transcript ?? []));
   const checkpoint =
-    state === undefined || isWorkflowManifest(current.manifest)
+    state === undefined
       ? current.checkpoint
       : { ...current.checkpoint!, state };
   return {
@@ -503,47 +435,11 @@ function resultOf(output: TurnOutput, segment: SegmentStart): SegmentResult {
       ...(output.pending === undefined ? {} : { pending: output.pending }),
       ...(output.error === undefined ? {} : { error: output.error }),
     },
-    ...(output.cancelEffectIds ? { cancelEffectIds: output.cancelEffectIds } : {}),
   } as SegmentResult;
 }
 
-/** Wake the workflow a linked agent belongs to, in the agent's settle transaction. */
-async function wakeWorkflowOf(
-  ctx: TenantContext,
-  t: Tx,
-  agent: Session,
-  turnId: string | null,
-  type: string,
-  payload: unknown
-): Promise<void> {
-  if (type === "turn.completed" || type === "turn.failed")
-    await wakeLinkedWorkflow({
-      t,
-      agentSessionId: agent.id,
-      turnId,
-      output:
-        type === "turn.completed"
-          ? (payload as { output?: JsonValue }).output ?? null
-          : undefined,
-      failed: type === "turn.failed",
-      error:
-        type === "turn.failed"
-          ? String((payload as { message?: string }).message ?? "")
-          : undefined,
-    });
-  else if (type === "turn.cancelled")
-    await wakeLinkedWorkflow({
-      t,
-      agentSessionId: agent.id,
-      turnId,
-      cancelled: true,
-      error: "Agent turn was cancelled",
-    });
-}
-
 /**
- * Record a segment result, then cancel failed siblings and wake a linked workflow. Returns the
- * cursor of the transcript it recorded (`cursor` when it recorded no edit), or undefined when
+ * Record a segment result. Returns the cursor of the transcript it recorded (`cursor` when it recorded no edit), or undefined when
  * the transcript was not kept.
  */
 async function settle(
@@ -558,17 +454,16 @@ async function settle(
 ): Promise<number | undefined> {
   const id = lease.sessionId;
   let kept: number | undefined;
-  const siblingCancelIds = await ownedTx<string[], Session>(
+  await ownedTx<void, Session>(
     ctx.store,
     id,
     lease.epoch,
     async (t, current) => {
-      const siblings: string[] = [];
       if (
         current.status === "cancelled" ||
         current.activeTurnId !== s.activeTurnId
       )
-        return siblings;
+        return;
       // A result can arrive during concurrent action persistence. Preserve the runnable marker.
       const resumeRequested = current.status === "runnable";
       if (result.status === "waiting" || result.status === "uncertain") {
@@ -582,31 +477,16 @@ async function settle(
           await recordInteractionsRequested(t, id, s.activeTurnId, held);
           await t.event(id, s.activeTurnId, "turn.paused", payload);
           await t.put("sessions", id, current);
-          await wakeWorkflowOf(ctx, t, current, s.activeTurnId, "turn.paused", payload);
-          return siblings;
+          return;
         }
-        const linkedWaits = isWorkflowManifest(current.manifest)
-          ? await aggregateWaits({ t, workflowSessionId: id })
-          : [];
-        if (linkedWaits.length > 0 && !resumeRequested) {
-          current.status = "paused";
-          pauseTurn(current);
-          current.waits = linkedWaits;
-        } else {
-          current.status = resumeRequested
-            ? "runnable"
-            : current.status === "uncertain"
-            ? "uncertain"
-            : result.status;
-          current.waits =
-            linkedWaits.length > 0 ? linkedWaits : { effectIds: result.effectIds };
-        }
+        current.status = resumeRequested ? "runnable" : current.status === "uncertain" ? "uncertain" : result.status;
+        current.waits = { effectIds: result.effectIds };
         await t.put("sessions", id, current);
-        return siblings;
+        return;
       }
       if (!("result" in result)) {
         await t.put("sessions", id, current);
-        return siblings;
+        return;
       }
       if (result.status === "yielded") {
         // The turn goes on in a new segment: same turn, next checkpoint, woken right away.
@@ -628,42 +508,19 @@ async function settle(
           reason: "rollover",
           dedupeKey: `rollover:${s.activeTurnId}:${segment}`,
         });
-        return siblings;
+        return;
       }
-      const flow = isWorkflowManifest(current.manifest);
-      if (!flow) {
-        if (result.status !== "failed") {
-          const last = await recordTranscript(t, id, s.activeTurnId, current, updates, writer);
-          if (result.status !== "cancelled") kept = last ?? cursor;
-        }
-        current.state =
-          result.status === "failed"
-            ? current.turnStartState
-            : leanOf(current, (result.result as any).state);
+      if (result.status !== "failed") {
+        const last = await recordTranscript(t, id, s.activeTurnId, current, updates, writer);
+        if (result.status !== "cancelled") kept = last ?? cursor;
       }
+      current.state = result.status === "failed" ? current.turnStartState : leanOf(current, (result.result as any).state);
       current.checkpoint = leanCheckpoint(current, result.checkpoint);
       current.status = result.status;
       current.waits =
         result.status === "paused" ? (result.result as any).pending : undefined;
       if (result.status === "completed")
         current.lastOutput = (result.result as any).output;
-      // Fail-fast: cancel pending Parallel/Map siblings before clearing the turn.
-      if (
-        result.status === "failed" &&
-        flow &&
-        "cancelEffectIds" in result &&
-        Array.isArray(result.cancelEffectIds) &&
-        result.cancelEffectIds.length > 0 &&
-        s.activeTurnId
-      ) {
-        const cancelResult = await cancelSiblingWork({
-          t,
-          workflowSessionId: id,
-          turnId: s.activeTurnId,
-          cancelEffectIds: result.cancelEffectIds,
-        });
-        siblings.push(...cancelResult.agentSessionIds);
-      }
       // The turn's span: a pause starts its wait; an end, its duration and totals.
       const ended = result.status === "paused" ? undefined : await endTurn(t, current, s.activeTurnId);
       if (result.status === "paused") pauseTurn(current);
@@ -689,8 +546,6 @@ async function settle(
                   interaction: call.interaction,
                   wait: call.wait,
                   status: call.status,
-                  // A flow's tool node that asked.
-                  ...(typeof call.path === "string" ? { path: call.path } : {}),
                   ...(typeof call.toolName === "string" ? { toolName: call.toolName } : {}),
                 })
               ),
@@ -711,32 +566,10 @@ async function settle(
         await recordInteractionsRequested(t, id, s.activeTurnId, (payload as { interactions: unknown[] }).interactions, writer);
       await t.event(id, s.activeTurnId, type, payload, writer);
       await t.put("sessions", id, current);
-      await wakeWorkflowOf(ctx, t, current, s.activeTurnId, type, payload);
       // Messages that waited for this turn start the next one (protocol 17).
       if (await startQueuedTurn(ctx, t, current, id)) await t.put("sessions", id, current);
-      return siblings;
     }
   );
-  for (const agentId of siblingCancelIds) {
-    try {
-      await command(
-        ctx,
-        agentId,
-        {
-          type: "cancel",
-          requestId: `flow-sibling-${id}-${agentId}`,
-          idempotencyKey: `flow-sibling-cancel:${id}:${agentId}:${s.activeTurnId}`,
-          reason: "sibling branch failed",
-        },
-        {
-          kind: "application",
-          principalId: "flow-host",
-        }
-      );
-    } catch {
-      /* agent may already be terminal */
-    }
-  }
   return kept;
 }
 
@@ -817,7 +650,7 @@ async function heldCalls(t: Tx, effectIds: readonly string[]) {
   return held;
 }
 
-/** A segment threw: fail the turn, restore the turn-start state, wake a linked workflow. */
+/** A segment threw: fail the turn, restore the turn-start state. */
 async function settleFailure(
   ctx: TenantContext,
   lease: Lease,
@@ -840,14 +673,6 @@ async function settleFailure(
     if (current.activeTurnId) current.lastTurnId = current.activeTurnId;
     current.activeTurnId = null;
     await t.put("sessions", id, current);
-    await wakeWorkflowOf(
-      ctx,
-      t,
-      current,
-      s.activeTurnId,
-      "turn.failed",
-      payload
-    );
     if (await startQueuedTurn(ctx, t, current, id)) await t.put("sessions", id, current);
   });
 }

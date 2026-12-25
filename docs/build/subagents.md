@@ -133,41 +133,6 @@ with the plugin and compile to no subagent. To use one as a subagent, copy its
 file to the agent's own `agents/<name>.md` (`agent-folder/4`); it gets the
 library, the plugin's skills and servers included.
 
-## Subagents driven by a flow
-
-A subagent can be a [flow](flows.md), with a `description` like any other. This
-is the only way a flow runs: as a tool an agent calls.
-
-```ts
-const research = Agent({
-  id: "research",
-  description: "Researches a question and returns a short, sourced summary. Give it the question as the task.",
-}).pipe(searcher, summarizer);
-
-const lead = Agent({ id: "lead", description: "Answers research questions." })
-  .instructions("Delegate research questions to research.")
-  .subagents(research);
-```
-
-The flow is part of its parent's manifest, so it is published with the parent.
-When the model calls it, the Runtime runs the flow in its own linked session, a
-fresh one for each call, and its agents run in theirs, all on the session's
-sandbox. The flow's output comes back as the tool result, and a failed flow is
-a failed tool result. Cancelling the parent cancels the flow. A call the tool
-policy holds inside the flow waits on the session of the flow's agent that made
-it, not on the parent.
-
-A subagent receives its task as a string. A flow may type its input with
-`.input(schema)` (or `inputSchema` in its `AGENT.md`) only with a schema that
-accepts a string, such as `z.string()`. One that can't, such as `z.object(…)`,
-fails the build with `delegation.input`, a folder with `delegation_input`, and
-a publish with `400`.
-
-In a folder, a flow subagent is `agents/<id>/` with a `flow.json`, or under
-`agent-folder/4` `agents/<id>.md` with `flow: ./<id>.flow.json`. See
-[Flows](flows.md#as-a-folder).
-
 ## Next step
 
 - [MCP servers](mcp.md): the tools a subagent calls.
-- [Flows](flows.md): compose subagents into a fixed path.

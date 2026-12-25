@@ -295,7 +295,7 @@ Replaces the session's `metadata` (the whole map), or sets `keep`, which keeps t
 DELETE /v1/sessions/{sessionId}
 ```
 
-Deletes the session and its history: its events and items, turns, queued messages, commands and artifacts, and the sessions of flows it opened.
+Deletes the session and its history: its events and items, turns, queued messages, commands and artifacts.
 
 <a id="list-sessions"></a>
 
@@ -451,7 +451,7 @@ The turn index's change feed (Host feature `turns`): each turn's status, times, 
 
 ## Session sandboxes
 
-Each session's own computer: a sandbox with its `/workspace` disk, its disk versions and its secrets for the shell and MCP servers. Its subagents and the flows it opens run on it too. Read and change its settings, follow its lifecycle events, stop, reset, snapshot and restore it, and set its secrets. A session opened `from` another starts on a copy of that session's disk.
+Each session's own computer: a sandbox with its `/workspace` disk, its disk versions and its secrets for the shell and MCP servers. Its subagents run on it too. Read and change its settings, follow its lifecycle events, stop, reset, snapshot and restore it, and set its secrets. A session opened `from` another starts on a copy of that session's disk.
 
 | Operation | Method and path |
 | --- | --- |
@@ -478,7 +478,7 @@ Each session's own computer: a sandbox with its `/workspace` disk, its disk vers
 GET /v1/sessions/{sessionId}/sandbox
 ```
 
-The session's computer and `/workspace` disk: its kind and the agent version it was last pointed at (`agent`), derived state with the sessions behind it (`attention`), compute, disk versions, `keep` and when it is deleted if it stays unused (`deleteAt`), and the sessions that run on it (the session, and the subagents and flows it opened).
+The session's computer and `/workspace` disk: its kind and the agent version it was last pointed at (`agent`), derived state with the sessions behind it (`attention`), compute, disk versions, `keep` and when it is deleted if it stays unused (`deleteAt`), and the sessions that run on it (the session, and the subagents it opened).
 
 <a id="change-a-sessions-computer-settings"></a>
 
@@ -598,7 +598,7 @@ Its name, type and binding. Never its value.
 PUT /v1/sessions/{sessionId}/secrets/{name}
 ```
 
-Creates or replaces one credential of the session's vault, which the subagents and flows it opens use too: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`.
+Creates or replaces one credential of the session's vault, which its subagents use too: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`.
 
 <a id="delete-a-sessions-secret"></a>
 

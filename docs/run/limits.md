@@ -68,7 +68,6 @@ whole number, at least 1, except `modelProviderRetries`, which may be 0 (as may 
 | `toolAnswerBytes`                    | The tool call fails to the model with `mcp.too-large`.                                                                                                                                        |
 | `toolAttempts`                       | The tool call fails to the model with `tool.interrupted`.                                                                                                                                     |
 | `sessionQueuedMessages`              | One more message is `429 queue_full`.                                                                                                                                                         |
-| `flowMapItems`, `flowLoopIterations` | The flow fails with `map.too-many-items` or `loop.too-many-iterations`.                                                                                                                       |
 | `folderFiles`, `folderBytes`         | Publishing an agent is `413 limit_exceeded`, naming the limit in `details.limit`.                                                                                                             |
 | `folderTextFileBytes`                | Publishing an agent is `422 folder_invalid`.                                                                                                                                                  |
 
@@ -190,14 +189,6 @@ See [Timeouts and retries](models.md#timeouts-and-retries).
 | `sessionQueuedMessages` | Messages one session's queue holds while its turn runs or waits.                                                              | 100     | A number |
 | `queuedStartMs`         | How long queued messages wait for their sandbox once it refused their turn's start; after it they fail with `queue.failed`. | 15 min  | A timer  |
 
-### Flows
-
-| Limit                | What it holds                                                                 | Default | Ceiling  |
-| -------------------- | ----------------------------------------------------------------------------- | ------- | -------- |
-| `flowConcurrency`    | Effects one [flow](../build/flows.md) runs at once. The rest wait their turn. | 8       | A number |
-| `flowMapItems`       | Items one map stage fans out to.                                              | 1,000   | A number |
-| `flowLoopIterations` | Iterations one loop stage runs.                                               | 100     | A number |
-
 ### Agent manifests
 
 What one published [agent](agents.md) may hold, as a folder or an
@@ -302,7 +293,7 @@ From a terminal, `nylorun tenant settings sandbox get` prints the answer, and
 
 A sandbox is deleted with its session. Once `lifecycle.deleteAfter` is set, the Tenant's sweep
 also deletes every session with `keep: false` whose sandbox has gone that long unused (no turn,
-change, secret write, stop, or reset), with its history, its subagents' and flows' sessions, its
+change, secret write, stop, or reset), with its history, its subagents' sessions, its
 vault and its disk. The sandbox's view says when, in `deleteAt`. A session with `keep: true` is
 never deleted by it; `PATCH /v1/sessions/{id}` with `keep` changes it. Leave `deleteAfter` out to
 turn retention off.

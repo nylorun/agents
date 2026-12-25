@@ -407,7 +407,7 @@ on every start and writes the result to `NYLORUN_STUDIO_ANALYTICS_ID` in
 
 Each session owns its sandbox (protocol 21): a computer with its `/workspace`
 disk, the disk's versions and one vault of secrets (`GET /v1/sessions/{id}/sandbox`,
-`client.sandboxes` in `@nylorun/agents`). Its subagents and flows run on it too,
+`client.sandboxes` in `@nylorun/agents`). Its subagents run on it too,
 so those running at once need the same sandbox settings (`409 sandbox_mismatch`).
 It follows the session's agent version, and goes with the session: deleted with
 it, or by the Tenant's retention unless the session is kept (`--keep`).
@@ -700,64 +700,13 @@ and `check` merge that file under it (the folder's keys win, objects merge,
 arrays replace), send the merged `runtime.json`, and name the files it came from
 in `.nylorun/origin.json`.
 
-A flow runs as a tool an agent calls: its folder is one of the agent's subagents,
-`agents/<id>/`. A folder with `flow.json` is a flow: its stages name agents of its own
-one `agents/` by id (an `agents/<id>/` with a `flow.json` of its own is a sub-flow), and its
-`AGENT.md` has frontmatter only (and may set `inputSchema`). The Runtime refuses a
-folder with `flow.json` at its root (`manifest_is_flow`): a flow is never an
-agent of its own. A stage that calls a tool is an agent whose `mcp.json` declares the
-server: HTTP tools are no longer supported, so `tools/<name>.json`, and a stage or a loop's
-`verify` that names one (`"tool": "<name>"`), is the error `http_tool_removed`. The agent `desk` calls a two-stage chain, `brief`:
-
-<!-- doc-test: folder desk AGENT.md -->
-```markdown
----
-name: desk
-description: Briefs the team on a topic.
----
-Pass the topic the person asks about to brief as the task, then reply with the brief it returns.
-```
-
-<!-- doc-test: folder desk agents/brief/AGENT.md -->
-```markdown
----
-name: brief
-description: Researches a topic, then writes a short brief on it. Give it the topic as the task.
----
-```
-
-<!-- doc-test: folder desk agents/brief/flow.json -->
-```json
-{ "chain": [{ "agent": "researcher" }, { "agent": "writer" }] }
-```
-
-<!-- doc-test: folder desk agents/brief/agents/researcher/AGENT.md -->
-```markdown
----
-name: researcher
-description: Lists what matters about the topic.
----
-List the five facts about the topic a newcomer most needs, each with one sentence of context.
-```
-
-<!-- doc-test: folder desk agents/brief/agents/writer/AGENT.md -->
-```markdown
----
-name: writer
-description: Writes the brief.
----
-Write a brief of at most 200 words from the facts you are given, for a reader new to the topic.
-```
-
-[`examples/agents/repo-brief-folder/`](../../examples/agents/repo-brief-folder/)
-is an agent and the whole flow it calls as a folder: a switch, a map, a parallel stage,
-a loop, and remote MCP servers its researcher, writer and publisher call. Each subagent is the agent's tool `<id>`, called with
-`{ task }`, one level deep (a flow's stages are the flow's own). In `format: agent-folder/4` a subagent is one file,
+HTTP tools and flows are no longer supported: `tools/<name>.json` is the error `http_tool_removed`,
+and `flow.json` is `flow_removed`. Each subagent is the agent's tool `<id>`, called with
+`{ task }`, one level deep. In `format: agent-folder/4` a subagent is one file,
 `agents/<id>.md`, named by its frontmatter `name` whatever the file is called, as Claude Code and
 Cursor name theirs: it gets the root's `skills/`, `mcp.json` servers and
 Runtime plugins a subagent can use, and narrows them with `tools`,
-`disallowedTools`, `skills` and `mcpServers` (`tools: [read, grep, glob]`); a
-file with `flow: ./<id>.flow.json` is driven by that flow. Older formats write a
+`disallowedTools`, `skills` and `mcpServers` (`tools: [read, grep, glob]`). Older formats write a
 subagent as a folder, `agents/<id>/`, and `nylorun migrate folder <dir> --to 4`
 turns each into a file. `plugins/<name>/`
 folds a plugin's skills and `mcp.json` servers in as `.plugin()` does, read as
@@ -784,8 +733,7 @@ the skills and servers it brings and how many of its files are mounted.
 published from, byte for byte. A version published as JSON or from TypeScript has none:
 `nylorun export --folder support[@3] [--out <dir>]` writes its folder from the
 manifest instead (instructions as Markdown, `mcp.json`, skills,
-`runtime.json`, subagents as `agents/<id>/`, and a flow as `flow.json` with its
-agents), says whether it compiles back to the same manifest, and notes what it
+`runtime.json`, and subagents as `agents/<id>/`), says whether it compiles back to the same manifest, and notes what it
 writes differently (a skill's files, which the manifest names by hash only, are
 left to copy in). Neither writes over a file with other bytes.
 

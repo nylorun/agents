@@ -230,7 +230,7 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Sessions"],
       summary: "Open a session",
       description:
-        "Creates the session on an agent (`name`, its latest version now, or `name@n`), or answers the one already opened with the same body. It pins that version and keeps it: no publish moves it. It gets a sandbox of its own (a computer with a `/workspace` disk, disk versions and secrets), deleted with it; its subagents and the flows it opens run on it. `from` starts the disk as a copy of another session's (`version`: one of its disk versions, or `latest`). `keep: true` keeps the session and its sandbox past the Tenant's retention. `role` (Host feature `model-roles`) runs it on the model the version names for that role. `ownerUserId` defaults to the subject a request acts for, else `application`.",
+        "Creates the session on an agent (`name`, its latest version now, or `name@n`), or answers the one already opened with the same body. It pins that version and keeps it: no publish moves it. It gets a sandbox of its own (a computer with a `/workspace` disk, disk versions and secrets), deleted with it; its subagents run on it. `from` starts the disk as a copy of another session's (`version`: one of its disk versions, or `latest`). `keep: true` keeps the session and its sandbox past the Tenant's retention. `role` (Host feature `model-roles`) runs it on the model the version names for that role. `ownerUserId` defaults to the subject a request acts for, else `application`.",
       request: { params: sessionId, body: body(PutSessionRequest) },
       responses: {
         200: json(SessionView, "The session"),
@@ -338,11 +338,11 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Sessions"],
       summary: "Delete a session",
       description:
-        "Deletes the session and its history: its events and items, turns, queued messages, commands and artifacts, and the sessions of flows it opened. The usage ledger keeps its model calls. Its sandbox goes with it (`sandboxDeleted`). Refused while a turn runs (`409 session_busy`): cancel it first. A session that is gone answers `deleted: false`.",
+        "Deletes the session and its history: its events and items, turns, queued messages, commands and artifacts. The usage ledger keeps its model calls. Its sandbox goes with it (`sandboxDeleted`). Refused while a turn runs (`409 session_busy`): cancel it first. A session that is gone answers `deleted: false`.",
       request: { params: sessionId },
       responses: {
         200: json(DeleteSessionResponse, "Deleted, or there was none"),
-        409: { description: "A turn runs in it or in one of its flows' sessions, or it belongs to a flow (`session_busy`)" },
+        409: { description: "A turn runs in it (`session_busy`)" },
       },
     },
     async (c) =>

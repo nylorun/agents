@@ -91,8 +91,7 @@ export interface HarnessFiles {
  * What runs the effects the harness executes: model calls (always through the Model Gate), MCP
  * and sandbox tools, and the sandbox files our engine uses. Our engine runs its own tools (`harness` calls:
  * the skill tools over `definition.file`, the artifact tools over the artifact seam,
- * `tool_search` over the run's MCP tools) and shapes every tool result before it is recorded;
- * core runs flow work and linked sessions.
+ * `tool_search` over the run's MCP tools) and shapes every tool result before it is recorded.
  */
 export interface HarnessExecutors {
   /** A model call. A provider failure is a failure outcome; only an abort throws. */

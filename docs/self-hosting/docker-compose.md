@@ -340,7 +340,7 @@ deleted with it. Open one with `PUT /v1/sessions/{id}` (`{ "agent": "analyst" }`
 app chooses; to keep one conversation going, reuse it). `metadata` groups sessions (a person, a
 project): `GET /v1/sessions?metadata.k=v` lists them. `from: { session, version }` starts a new
 session's disk from a disk version of another of the caller's sessions; `keep: true` keeps it past
-retention. The subagents and flow steps a session opens run on its sandbox. Upgrading from
+retention. The subagents a session opens run on its sandbox. Upgrading from
 protocol 19 or 20, where sessions ran in workspaces:
 [migration notes](../upgrading/migration.md#sessions-own-their-sandboxes-protocol-21). The whole
 API is on [Sandboxes](../run/sandboxes.md); what follows is what an operator sets and sees.
@@ -540,19 +540,11 @@ too, and `v8.json` without `harness.model` too)
   must name `environment_secret` or `environment_variable` slots; skills need a sandbox
   (`pod`). It also refuses what the Tenant's limits do not allow, files it does not
   hold, a tool that runs your code, a tool's `approval` (the Tenant's
-  [tool policy](#tool-policy) decides), and an HTTP tool: a tool with `http`, a flow's HTTP
-  stage or a Loop's HTTP verifier, an embedded agent's included, is
+  [tool policy](#tool-policy) decides), and an HTTP tool: a tool with `http`, an embedded
+  agent's included, is
   `400 http_tools_removed` ([HTTP tools](#http-tools-are-no-longer-supported)).
-- **Flows are tools agents call** (Host feature `flows-as-tools`). A flow (workflow manifest v3:
-  a chain, Switch, Parallel, Map and Loop over agents and verifier agents) is a subagent
-  whose body is the flow: a `harness.tools` entry whose `agent` is the flow, `.subagents(flow)`
-  in TypeScript, `agents/<id>/flow.json` in a folder. The agent calls it with `{ task }`, and the
-  Runtime runs the flow itself, in its own process, in a session linked to the call, on the
-  caller's sandbox, each stage's agent in a session of its own; the flow's output is the tool's
-  result. A flow is never an agent's own definition: a publish whose harness section is one
-  (`kind: "workflow"`, or a folder with `flow.json` at its root) is `400 manifest_is_flow`.
-  The flow limits `flowConcurrency`, `flowMapItems` and `flowLoopIterations`
-  ([Runtime limits](#runtime-limits)) hold each flow turn.
+- **Flows are no longer supported.** A manifest that is a flow, or has one as a tool, is refused at
+  save (`400 flows_removed`). See the [migration notes](../upgrading/migration.md#flows-removed).
 - **Agent folders.** Author a manifest as a folder (format `agent-folder/1`; or
   `agent-folder/2`, which declares every engine feature it uses in `engine:`):
   `AGENT.md` (frontmatter `name` and `description`, optionally `model: <provider>/<model>` and
@@ -560,13 +552,13 @@ too, and `v8.json` without `harness.model` too)
   Plugins syntax; `Authorization: Bearer ${NAME}` names a `bearer` slot, derived for the server's
   URL when `runtime.json` declares none), `runtime.json` (which may `"extends"` a shared file),
   `skills/<name>/`, `files/**`, subagents in
-  `agents/<id>/` (a flow the agent calls is one, with its `flow.json`) and vendored Agent Plugins
+  `agents/<id>/` and vendored Agent Plugins
   in `plugins/<name>/`, read as Agent Plugins 1.0.0 says (a `plugin.json` without its `$schema` is
   refused; a server or skill Nylorun cannot load is a warning and skipped); a
   `.nyloignore` leaves files out. The [CLI's README](../../cli/nylorun/README.md#agents-apply)
   shows each. Each kind of file has a JSON Schema at
-  `https://docs.nylorun.com/schemas/agent-folder/v1/<kind>.json` (`runtime.2`, `tool`, `mcp` and
-  `flow`, and `agent-md.5` and `trigger-md` for the frontmatter), exported as
+  `https://docs.nylorun.com/schemas/agent-folder/v1/<kind>.json` (`runtime.2`, `tool` and `mcp`,
+  and `agent-md.5` and `trigger-md` for the frontmatter), exported as
   `@nylorun/core/schemas/agent-folder-<kind>.json`.
   `nylorun init <path>` writes one, `nylorun check` compiles it offline and prints every problem by
   file, line and column, and `nylorun apply` (or `publishFolder` in `@nylorun/agents`) sends it by
@@ -965,9 +957,6 @@ What only the Runtime checks:
 | `toolRuleFieldChars` | A rule's `tool`, `server` or `agent` selector, and a `when` path | 200 characters | One request body |
 | `toolRuleTextChars` | A rule's `reason`, and a `matches` expression | 500 characters | One request body |
 | `modelBudgets` | Model budgets the Tenant sets (`PUT /v1/tenant/budgets`) | 100 | One request body |
-| `flowConcurrency` | Effects one flow turn runs at once; the rest wait their turn | 8 | A JavaScript number |
-| `flowMapItems` | Items one map stage fans out to (`map.too-many-items` past it) | 1,000 | A JavaScript number |
-| `flowLoopIterations` | Iterations one loop stage runs (`loop.too-many-iterations` past it) | 100 | A JavaScript number |
 | `folderFiles` | Files in one agent folder, checked when it is saved (`413 limit_exceeded` past it) | 2,000 | One request body |
 | `folderBytes` | Bytes of an agent folder's files together (`413 limit_exceeded` past it) | 50 MiB | A JavaScript number |
 | `folderTextFileBytes` | One Markdown or JSON file of an agent folder the compiler reads (`422 folder_invalid` past it) | 1 MiB | One string |
@@ -1314,7 +1303,6 @@ each option left out is the engine's own default, listed with `createHarness` in
 | `engine.leaseRetryMs` | 100 ms | How soon a failed `lease` request is sent again |
 | `engine.resendDelaysMs` | `[1000, 2000, 4000]` | The waits before each resend of a tool call whose gate hop lost its answer; the last repeats |
 | `engine.partialOutputChars` | 4000 | How much of a failed agent-as-tool's last output its parent sees |
-| `engine.flowValueChars` | 80 | How much of a value a flow's failure message quotes |
 | `engine.compaction` | `DEFAULT_COMPACTION_CONFIG` | `threshold` (175,000; an agent may set its own in `harness.loop.compaction`), `coldCacheGcMs` (3,600,000; `0` disables), `maskThreshold` (125,000), `maskShare` (0.72), `maskKeepTurns` (2), `maskKeepToolSteps` (6), `maskMinToolChars` (600), `maskMinSavingsTokens` (10,000), `keepTokens` (20,000), `keepShare` (0.3), `reserveTokens` (8,192), `maxReserveTokens` (16,384), `maxReserveShare` (0.25), `clipChars` (2,000), `summaryOverheadTokens` (1,024), `imageTokens` (1,600), `fileBytesPerToken` (8), `fileTokensMax` (100,000), `minChunkTokens` (1,000), `minSummaryTokens` (256), `summaryShare` (0.8), `charsPerToken` (4), `agentsMdBytes` (65,536; the AGENTS.md text a compaction carries word for word, `0` none) |
 | `engine.sandboxTools` | `DEFAULT_SANDBOX_TOOL_LIMITS` | The `bash` timeouts and output, `read`, `grep` and `glob` counts |
 | `engine.mcpTools` | `DEFAULT_MCP_TOOL_CONFIG` | When MCP tools are deferred, and `tool_search`'s limits |
@@ -1365,13 +1353,10 @@ from protocol 9, which had an MCP OAuth connect and a credential resolver:
 ### HTTP tools are no longer supported
 
 An agent reaches an API through a remote MCP server that serves it as tools, or through a skill
-that calls it from the sandbox. A manifest with an HTTP tool (a tool with `http`), a flow's HTTP
-stage (a tool node with `http`) or a Loop's HTTP verifier (`verify: { http }`), an embedded
+that calls it from the sandbox. A manifest with an HTTP tool (a tool with `http`), an embedded
 agent's included, is refused at save with `400 http_tools_removed`, whose message names the tool
 and says what to write instead; a dry run lists it among its `errors`. An agent folder's
-`tools/<name>.json`, and a `flow.json` stage or `verify` that names one (`{ "tool": "<name>" }`),
-is the compiler error `http_tool_removed`. A flow stage that called a tool becomes an agent stage
-whose agent has the MCP server, and a Loop's verifier a verifier agent.
+`tools/<name>.json` is the compiler error `http_tool_removed`.
 
 A version published with HTTP tools before still reads, and so do its sessions, whose calls of such a tool fail to the model with
 `tool.unavailable` and the reason. The Runtime limit `httpToolTimeoutMs` is still accepted and
@@ -1381,7 +1366,7 @@ to a remote MCP server.
 ### Credentials
 
 A session's MCP credentials come from its own vault: the slot a server names (`credential`),
-else the credential bound to the URL the agent names. Its subagents and flow steps use the vault
+else the credential bound to the URL the agent names. Its subagents use the vault
 of the session whose sandbox they run on. Each session has exactly one vault, created and deleted
 with it; there is no vault shared between sessions, so a key many sessions use is written into
 each.
@@ -1779,7 +1764,7 @@ a call when every selector it sets matches: `tool` (the tool's own name: an MCP 
 its server, such as `create_issue`; `*` matches any run of characters), `server` (an MCP
 server's name), `kind` (`mcp`, or `runtime` for an operation the Runtime serves; a rule of kind
 `http`, from before HTTP tools were removed, still reads and matches no call), `agent` (the agent that
-calls it: its manifest's name, or a subagent's or a flow's id; the manifest's name also
+calls it: its manifest's name, or a subagent's id; the manifest's name also
 matches its subagents' calls, so a rule for an agent covers the agents it uses as tools), and `when` (fields of the input by dotted path, each tested with `equals`, `in`, `gt`,
 `gte`, `lt`, `lte` or `matches`). The strictest rule that matches decides, whatever their order;
 a call no rule matches runs.

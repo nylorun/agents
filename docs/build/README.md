@@ -1,6 +1,6 @@
 # Build
 
-Define an agent, add only what it needs, compose subagents and flows, and publish it.
+Define an agent, add only what it needs, compose subagents, and publish it.
 
 ```sh
 npx nylorun init agents/support
@@ -25,11 +25,10 @@ agent's tools come from remote [MCP servers](mcp.md), [skills](skills.md), the
 Runtime's own plugins and other agents; see [Tools](tools.md). Its code may call them too; see
 [Programmatic tool calling](programmatic-tools.md).
 
-An agent is driven by a model loop: the model decides what to call. A flow,
-whose stages decide what runs next, is a tool an agent calls. Start with an
+An agent is driven by a model loop: the model decides what to call. Start with an
 [agent folder](agent-manifests.md) or the [Agent builder](agent.md), add only
 the parts that agent uses, then [compose](subagents.md) when more than one
-agent or a fixed path is required.
+agent is required.
 
 ## Agents
 
@@ -57,16 +56,9 @@ and secrets; see [Sandboxes](../run/sandboxes.md).
 | Pattern   | In a folder                                                     | In the builder                                                   | Page                    |
 | --------- | --------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------- |
 | Subagents | `agents/<id>.md` (`agent-folder/4`), or `agents/<id>/`          | `.subagents(researcher)`                                         | [Subagents](subagents.md) |
-| Flows     | `agents/<id>/flow.json`, a flow called as a tool                | `.subagents(Agent({ id: "report", description }).pipe(a, b))`    | [Flows](flows.md)       |
-| Pipe      | `{ "chain": [{ "agent": "researcher" }, { "agent": "analyst" }] }` | `.pipe(researcher, analyst)`                                  | [Pipe](pipe.md)         |
-| Switch    | `{ "switch": { "cases": { … }, "default": { … } } }`            | `.switch({ bug, docs, default: general })`                       | [Switch](switch.md)     |
-| Parallel  | `{ "parallel": { "security": { … }, "style": { … } } }`         | `.parallel({ security, style })`                                 | [Parallel](parallel.md) |
-| Map       | `{ "map": { "each": { "agent": "writer" } } }`                  | `.map(writer)`                                                   | [Map](map.md)           |
-| Loop      | `{ "loop": { "run": { … }, "verify": { … }, "max": 3 } }`       | `.loop(coder, { verify: tester, max: 3 })`                       | [Loop](loop.md)         |
 
-A flow runs in the Runtime only as a tool an agent calls, in a session of its
-own linked to the call. A flow published as the agent itself is refused
-(`400 manifest_is_flow`).
+For a fixed path, write the steps as the instructions of an agent with
+subagents, or as a script in a [skill](skills.md).
 
 ## Serve your users
 
