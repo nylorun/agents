@@ -1,5 +1,11 @@
 # nylorun
 
+## 0.44.1-beta
+
+### Patch Changes
+
+- Pin runtime to the tested release.
+
 ## 0.44.0-beta
 
 ### Minor Changes
