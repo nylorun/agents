@@ -44,7 +44,22 @@ Define agents as files. Run them on durable infrastructure you host.
 
 ## Quickstart
 
-You need Node.js 24 and Docker Compose v2 (on Windows, use WSL2). `npx nylorun doctor` checks both.
+Run an agent on your own computer, with no Docker and no account. You need Node.js 24, a model
+provider's key, and a Mac with an Apple chip or Linux with KVM.
+
+```sh
+npx nylorun@beta init hello
+echo 'ANTHROPIC_API_KEY=...' > .env
+npx nylorun@beta run hello "Write a haiku to haiku.txt" --model anthropic/claude-sonnet-5-5
+```
+
+Its commands run in a small virtual machine, never on your computer. See
+[Run on this computer](./docs/run/local.md).
+
+### Run a server
+
+A Runtime with an API, sign-in and Studio, for apps and teams. You need Node.js 24 and Docker
+Compose v2 (on Windows, use WSL2). `npx nylorun doctor` checks both.
 
 ```sh
 # 1. Start a Runtime and Studio on this machine (the first run pulls about 3 GB of images)
@@ -78,7 +93,8 @@ description: "Answers questions about orders."
 You are hello. Answer briefly, and ask for the order id when you need it.
 ```
 
-MCP servers (`mcp.json`), skills (`skills/`) and a sandbox (`runtime.json`) go next to it.
+MCP servers (`mcp.json`), skills (`skills/`) and the computer it works on (`environment.json`) go
+next to it.
 `npx nylorun init agents/hello --example` also writes an `mcp.json`. The same agent in TypeScript, with the tools of a remote MCP server, using
 the [Agents SDK](./docs/build/README.md):
 

@@ -254,7 +254,7 @@ jobs:
       # Workspaces run in flag order: keep dependency order. nylorun (with
       # nylo) needs core and admin, and agents for its tests; the deprecated
       # CLI runs nylorun's nylo.
-      - run: npm run build --workspace @nylorun/core --workspace @nylorun/agents --workspace @nylorun/admin --workspace nylorun --workspace @nylorun/cli
+      - run: npm run build --workspace @nylorun/core --workspace @nylorun/harness --workspace @nylorun/agents --workspace @nylorun/admin --workspace nylorun --workspace @nylorun/cli
       - name: nylorun and CLI tests
         run: npm test --workspace nylorun --workspace @nylorun/cli
       - name: Supervisor and release tooling
@@ -343,7 +343,7 @@ jobs:
       - run: npm install --global npm@11.15.0
       - run: npm ci
       # Workspaces run in flag order: keep dependency order.
-      - run: npm run build --workspace @nylorun/core --workspace @nylorun/agents --workspace @nylorun/admin --workspace nylorun --workspace @nylorun/cli
+      - run: npm run build --workspace @nylorun/core --workspace @nylorun/harness --workspace @nylorun/agents --workspace @nylorun/admin --workspace nylorun --workspace @nylorun/cli
       # The Runtime and Studio images from this PR, from the layer cache that
       # cache.yml writes on main. The release workflow builds the same
       # Dockerfiles for amd64 and arm64.
@@ -488,7 +488,7 @@ jobs:
       - run: npm install --global npm@11.15.0
       - run: npm ci
       # Workspaces run in flag order: keep dependency order.
-      - run: npm run build --workspace @nylorun/core --workspace @nylorun/agents --workspace @nylorun/admin --workspace nylorun --workspace @nylorun/cli
+      - run: npm run build --workspace @nylorun/core --workspace @nylorun/harness --workspace @nylorun/agents --workspace @nylorun/admin --workspace nylorun --workspace @nylorun/cli
       - uses: ./.github/actions/stack-images
         with:
           sandboxes: "true"
