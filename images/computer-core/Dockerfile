@@ -11,7 +11,7 @@ FROM ${BASE_IMAGE} AS core
 ARG UV_VERSION=0.13.13
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl git less file procps jq ripgrep unzip xz-utils \
+      ca-certificates curl git less file libatomic1 procps jq ripgrep unzip xz-utils \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
