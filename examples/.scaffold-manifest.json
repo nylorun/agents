@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "creatorVersion": "0.18.23-beta",
+  "creatorVersion": "0.18.24-beta",
   "compatibility": {
-    "harness": "0.46.0-beta",
-    "runtime": "0.87.0-beta",
-    "agents": "0.52.0-beta",
-    "admin": "0.27.11-beta",
-    "core": "0.79.0-beta"
+    "harness": "0.46.1-beta",
+    "runtime": "0.87.1-beta",
+    "agents": "0.52.1-beta",
+    "admin": "0.27.12-beta",
+    "core": "0.79.1-beta"
   },
   "templateHash": "e0e32625055d3bedee781c9fa8a0c41e857a70b9e8a243ee298cefd0b5ebbb4b",
   "files": {

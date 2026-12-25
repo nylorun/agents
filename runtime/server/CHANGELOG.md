@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.87.1-beta
+
+### Patch Changes
+
+- 81eded2: An agent run on this computer follows the rules in its folder's `tool-policy.json`: each tool call is allowed, waits for a person or is refused. An approval can be kept for later runs (`always`), and agents and sessions carry a `version`.
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [81eded2]
+- Updated dependencies
+  - @nylorun/core@0.79.1-beta
+  - @nylorun/harness@0.46.1-beta
+
 ## 0.87.0-beta
 
 ### Minor Changes

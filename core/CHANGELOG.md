@@ -1,5 +1,11 @@
 # @nylorun/core
 
+## 0.79.1-beta
+
+### Patch Changes
+
+- 81eded2: An agent run on this computer follows the rules in its folder's `tool-policy.json`: each tool call is allowed, waits for a person or is refused. An approval can be kept for later runs (`always`), and agents and sessions carry a `version`.
+
 ## 0.79.0-beta
 
 ### Minor Changes
