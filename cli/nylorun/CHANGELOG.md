@@ -1,5 +1,29 @@
 # nylorun
 
+## 0.42.0-beta
+
+### Minor Changes
+
+- 8922cde: `environment.json` replaces `runtime.json` in an agent plugin folder: the agent's image, network, setup, variables, the keys its commands use and the computer's size. A folder with one needs no `plugin.json`. `AGENT.md` takes `harness` and `roles`. **Breaking:** an agent plugin folder with `runtime.json` is refused; `nylorun migrate folder <dir> --to plugin` moves a folder over. JSON Schemas: `agent-folder/v1/environment.json` and `agent-plugin-md.3.json`.
+- 49319e2: `nylorun run <agent folder> <instruction>` and `nylorun serve` run agents on this computer, with no Docker, installation or account: each session's commands run in a small virtual machine from the image `environment.json` names, keys come from `.env`, and sessions are kept in an event log on disk. An agent folder with an `environment.json` has the shell and file tools without listing `nylorun-sandbox`.
+
+### Patch Changes
+
+- bbd2007: A model key that the provider refuses during `nylorun run` or `nylorun serve` names the `.env` line to check.
+- 6621a71: `nylorun run` and `nylorun serve` download the event log program they need, checked against its sha256, for Apple-chip Macs and Linux.
+- Pin core to the tested release.
+- Pin agents to the tested release.
+- Pin admin to the tested release.
+- Pin runtime to the tested release.
+- Pin studio to the tested release.
+- Updated dependencies [8922cde]
+- Updated dependencies [49319e2]
+- Updated dependencies
+- Updated dependencies
+  - @nylorun/core@0.78.0-beta
+  - @nylorun/agents@0.51.2-beta
+  - @nylorun/admin@0.27.10-beta
+
 ## 0.41.17-beta
 
 ### Patch Changes

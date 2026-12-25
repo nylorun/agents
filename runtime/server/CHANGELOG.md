@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.86.1-beta
+
+### Patch Changes
+
+- bbd2007: A model key that the provider refuses during `nylorun run` or `nylorun serve` names the `.env` line to check.
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [8922cde]
+- Updated dependencies [49319e2]
+- Updated dependencies
+  - @nylorun/core@0.78.0-beta
+  - @nylorun/harness@0.45.6-beta
+
 ## 0.86.0-beta
 
 ### Minor Changes
