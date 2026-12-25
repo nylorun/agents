@@ -3,7 +3,7 @@
  * of its stream, so nothing else is stored and a stopped Runtime goes on from the last record.
  */
 import { S2, AppendInput, AppendRecord } from "@s2-dev/streamstore";
-import type { AgentManifest } from "@nylorun/core/contracts";
+import type { AgentManifest, ToolRule } from "@nylorun/core/contracts";
 import { applyUpdate, type McpFacts } from "@nylorun/core/harness-api";
 import type { AgentEnvironment } from "@nylorun/core/folder";
 import { sha256, type Files } from "./files.js";
@@ -22,7 +22,11 @@ export interface Ask {
   readonly effectId: string;
   readonly toolName: string;
   readonly server?: string;
+  /** The tool's own name on its server. */
+  readonly tool?: string;
   readonly input: unknown;
+  /** What the agent's rule says of it. Left out when the tool itself says it is destructive. */
+  readonly reason?: string;
 }
 
 interface Effect {
@@ -39,6 +43,10 @@ export interface SessionState {
   manifest: AgentManifest;
   environment: AgentEnvironment;
   headers: Record<string, Record<string, string>>;
+  /** The agent's own when the session began, and those a person added in it. */
+  rules?: readonly ToolRule[];
+  /** The agent's version. A session of an earlier release has none. */
+  version?: string;
   workspace: string;
   ports: number[];
   /** Whether its computer was made before. */
@@ -69,10 +77,11 @@ const FOLD: Record<string, (s: SessionState, e: LogEvent & { seq: number; at: st
   "turn.resumed": (s, e) => (s.turn!.checkpoint = e.checkpoint),
   "effect.intent": (s, e) => s.effects.set(e.effectId, { requestHash: e.requestHash }),
   "effect.outcome": (s, e) => (s.effects.get(e.effectId)!.outcome = e.outcome),
-  "interaction.requested": (s, e) => s.asks.push({ effectId: e.effectId, toolName: e.toolName, server: e.server, input: e.input }),
+  "interaction.requested": (s, e) => s.asks.push({ effectId: e.effectId, toolName: e.toolName, server: e.server, tool: e.tool, input: e.input, reason: e.reason }),
   "interaction.answered": (s, e) => {
     s.asks = s.asks.filter(({ effectId }) => effectId !== e.effectId);
     s.effects.get(e.effectId)!.answer = { approved: e.approved };
+    if (e.rule) s.rules = [...(s.rules ?? []), e.rule];
   },
   // An approval is used once: a call it let run is not run again after a restart.
   "tool.started": (s, e) => (s.effects.get(e.effectId)!.answer = undefined),

@@ -22,7 +22,7 @@ const Create = z.strictObject({
   ports: z.array(z.number().int().min(1).max(65535)).optional(),
 });
 const Message = z.strictObject({ message: text });
-const Answer = z.strictObject({ id: text, approved: z.boolean() });
+const Answer = z.strictObject({ id: text, approved: z.boolean(), always: z.boolean().optional() });
 
 /** The last answer the agent gave: its text, or as JSON what its output schema asks for. */
 export function answerOf(log: SessionLog): string | undefined {
@@ -32,9 +32,9 @@ export function answerOf(log: SessionLog): string | undefined {
 }
 
 export function sessionView(runtime: Runtime, log: SessionLog) {
-  const { agent, folder, title, model, workspace, createdAt, asks, last, inbox } = log.state;
+  const { agent, folder, version, title, model, workspace, createdAt, asks, last, inbox } = log.state;
   const status = asks.length > 0 ? "waiting" : runtime.running(log) ? "running" : last?.status === "failed" ? "failed" : "idle";
-  return { id: log.id, agent, folder, title, model, workspace, createdAt, status, asks, queued: inbox.length, ...(last ? { last } : {}), answer: answerOf(log) };
+  return { id: log.id, agent, folder, version, title, model, workspace, createdAt, status, asks, queued: inbox.length, ...(last ? { last } : {}), answer: answerOf(log) };
 }
 
 export function api(runtime: Runtime, files: Files, project: string | undefined, key: string): Hono {
@@ -57,8 +57,8 @@ export function api(runtime: Runtime, files: Files, project: string | undefined,
   const folders = () => (project === undefined ? new Map<string, string>() : agentFolders(project));
   const described = async (folder: string) => {
     try {
-      const { name, description, model, environment } = await loadAgent(folder);
-      return { name, folder, description, model, environment };
+      const { name, description, model, environment, rules, version } = await loadAgent(folder);
+      return { name, folder, description, model, environment, rules, version };
     } catch (error) {
       if (!(error instanceof LocalError)) throw error;
       return { name: folder.split(/[\\/]/).at(-1)!, folder, problem: error.message };
@@ -89,8 +89,8 @@ export function api(runtime: Runtime, files: Files, project: string | undefined,
     return c.json(sessionView(runtime, session(c)), 202);
   });
   app.post("/v1/sessions/:id/answers", async (c) => {
-    const { id, approved } = Answer.parse(await c.req.json());
-    await runtime.answer(session(c), id, approved);
+    const { id, approved, always } = Answer.parse(await c.req.json());
+    await runtime.answer(session(c), id, approved, always);
     return c.json(sessionView(runtime, session(c)), 202);
   });
   app.post("/v1/sessions/:id/cancel", async (c) => {

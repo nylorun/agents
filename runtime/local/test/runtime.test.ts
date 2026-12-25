@@ -28,7 +28,7 @@ async function open(script: (request: ModelRequest) => Reply | Promise<Reply>, o
     store: await openStore(log.url, log.key, files),
     settings: SettingsSchema.parse({}),
     folder: join(data, "workspaces"),
-    destructive: "ask",
+    approvals: "ask",
     computer: ({ state }) => folderComputer(state.workspace),
     ...options,
     keys: { NYLORUN_MODEL_URL: model.url, ...options.keys },
@@ -102,6 +102,53 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     expect(await ended(log)).toMatchObject({ status: "completed" });
     expect(mcp.calls).toEqual([{ id: "7" }]);
     expect(JSON.stringify([...log.state.transcript, log.state.headers])).not.toContain("secret");
+  });
+
+  /** An agent with the records server, whose one tool says it is destructive, and `rules` for it. */
+  const recorder = (url: string, rules?: unknown) =>
+    folderOf({
+      "AGENT.md": AGENT.replace("model:", "mcpServers: [records]\nmodel:"),
+      "mcp.json": JSON.stringify({ mcpServers: { records: { type: "streamable-http", url, headers: { Authorization: "Bearer k" } } } }),
+      ...(rules ? { "tool-policy.json": JSON.stringify({ rules }) } : {}),
+    });
+  const deleting = (request: ModelRequest): Reply => (results(request) === 0 ? { tool: "delete_record", input: { id: "7" } } : "Done.");
+
+  it("runs a tool a person always allows, in that session and every later one", async () => {
+    const mcp = await mcpServer("k");
+    closing.push(mcp.close);
+    const folder = recorder(mcp.url);
+    const { runtime } = await open((request) => (request.messages.at(-1)!.role === "user" ? { tool: "delete_record", input: { id: "7" } } : "Done."));
+    const log = await runtime.create({ folder, message: "Delete record 7" });
+    await until(() => log.state.asks.length > 0);
+    await runtime.answer(log, log.state.asks[0]!.effectId, true, true);
+    await ended(log);
+    await runtime.message(log, "Again");
+    await until(() => mcp.calls.length === 2);
+    expect(JSON.parse(readFileSync(join(folder, "tool-policy.json"), "utf8"))).toEqual({ rules: [{ effect: "allow", server: "records", tool: "delete_record" }] });
+    expect(await ended(await runtime.create({ folder, message: "Delete it" }))).toMatchObject({ status: "completed" });
+    expect(mcp.calls).toHaveLength(3);
+  });
+
+  it("asks by an agent's rule, with its reason, and a person can't switch that rule off from the call", async () => {
+    const mcp = await mcpServer("k");
+    closing.push(mcp.close);
+    const { runtime } = await open(deleting);
+    const log = await runtime.create({ folder: recorder(mcp.url, [{ effect: "allow" }, { effect: "ask", tool: "delete_*", reason: "Deletes need a person" }]), message: "Delete record 7" });
+    await until(() => log.state.asks.length > 0);
+    expect(log.state.asks[0]).toMatchObject({ server: "records", tool: "delete_record", reason: "Deletes need a person" });
+    await expect(runtime.answer(log, log.state.asks[0]!.effectId, true, true)).rejects.toThrow("tool-policy.json");
+    await runtime.answer(log, log.state.asks[0]!.effectId, true);
+    await ended(log);
+    expect(mcp.calls).toHaveLength(1);
+  });
+
+  it("never sends a call the agent's rules deny, even in a run that allows every approval", async () => {
+    const mcp = await mcpServer("k");
+    closing.push(mcp.close);
+    const { runtime } = await open(deleting, { approvals: "allow" });
+    const log = await runtime.create({ folder: recorder(mcp.url, [{ effect: "deny", server: "records" }]), message: "Delete record 7" });
+    expect(await ended(log)).toMatchObject({ status: "completed" });
+    expect(mcp.calls).toEqual([]);
   });
 
   it("stops the turn with the reason when the computer does not start", async () => {

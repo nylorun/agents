@@ -27,6 +27,18 @@ describe("an agent folder", () => {
   });
 });
 
+describe("an agent's version", () => {
+  const versionOf = async (files: Record<string, string>) => (await loadAgent(folderOf({ "AGENT.md": AGENT, ...files }))).version;
+  it("changes with what the agent runs, and not with its rules or a file it does not use", async () => {
+    const before = await versionOf({});
+    expect(await versionOf({ "tool-policy.json": '{"rules":[{"effect":"deny","server":"a"}]}', "README.md": "About it" })).toBe(before);
+    for (const change of [{ "AGENT.md": AGENT.replace("Help.", "Help well.") }, { "environment.json": '{"network":{"access":"open"}}' }]) expect(await versionOf(change as never)).not.toBe(before);
+  });
+  it("names what is wrong in its rules", async () => {
+    await expect(versionOf({ "tool-policy.json": '{"rules":[{"effect":"maybe"}]}' })).rejects.toThrow(/tool-policy\.json/);
+  });
+});
+
 describe("the computer's network", () => {
   const allowed = (rules: { destination: unknown }[]) => rules.map(({ destination }) => destination);
   it("reaches nothing without environment.json's network", () => {

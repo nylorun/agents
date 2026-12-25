@@ -25,7 +25,7 @@ the instruction from standard input.
   --workspace <folder>         work in this folder (default: a new, empty one)
   --localhost <port>           let the agent open this port of this computer (repeatable)
   --env-file <file>            read keys from this file too (default: the agent's .env, then ./.env)
-  --allow-destructive          run the tools that say they are destructive (default: refuse them)
+  --allow-destructive          run the tools that need a person's approval (default: refuse them)
   --json                       print every event as one JSON line
   --data <folder>              keep the run's record here
   --computer stdio             use the caller's computer: each call is a JSON line on standard output
@@ -119,12 +119,12 @@ function hold(data: string): () => void {
 interface OpenOptions {
   readonly data: string;
   readonly envFiles: readonly string[];
-  readonly destructive: RuntimeOptions["destructive"];
+  readonly approvals: RuntimeOptions["approvals"];
   readonly computer?: RuntimeOptions["computer"];
   readonly say: (line: string) => void;
 }
 
-async function open({ data, envFiles, destructive, computer, say }: OpenOptions) {
+async function open({ data, envFiles, approvals, computer, say }: OpenOptions) {
   const home = homeOf();
   const settings = readSettings(home);
   const keys = readKeys(envFiles);
@@ -140,7 +140,7 @@ async function open({ data, envFiles, destructive, computer, say }: OpenOptions)
       keys,
       settings,
       folder: join(data, "workspaces"),
-      destructive,
+      approvals,
       computer:
         computer ??
         (({ id, state, report }) =>
@@ -227,7 +227,7 @@ async function run(args: string[]): Promise<number> {
   const opened = await open({
     data,
     envFiles: [...(values["env-file"] ?? []), join(folder, ".env"), ".env"],
-    destructive: values["allow-destructive"] ? "allow" : "refuse",
+    approvals: values["allow-destructive"] ? "allow" : "refuse",
     ...(lent ? { computer: ({ state }) => lentComputer(values.workspace!, state.environment.env ?? {}) } : {}),
     say: (line) => console.error(line),
   });
@@ -274,7 +274,7 @@ async function serveProject(args: string[]): Promise<number> {
   const opened = await open({
     data: resolve(values.data ?? join(homeOf(), "local")),
     envFiles: [...(values["env-file"] ?? []), ...(project === undefined ? [] : [join(project, ".env")])],
-    destructive: "ask",
+    approvals: "ask",
     say: (line) => console.error(line),
   });
   const server = await listen(api(opened.runtime, opened.files, project, key), portOf(values.port ?? "0"));
