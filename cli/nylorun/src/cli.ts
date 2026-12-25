@@ -13,6 +13,12 @@ ${stackUsage}
   doctor sandbox [--tenant <name>] [--json]
                                       the sandbox backend the Tenant's Host offers
 
+On this computer (no Docker, no installation):
+  run <agent folder> <instruction>    run an agent once and print its answer; its computer is a
+                                      small virtual machine (nylorun run --help)
+  serve [<project>]                   run a project's agents behind an HTTP API on 127.0.0.1
+                                      (nylorun serve --help)
+
 Agents:
   init <path> [--description <text>] [--example]
                                       write <path>/AGENT.md, a new agent folder named after the
@@ -108,8 +114,7 @@ const MOVED: Record<string, string> = {
   access: "nylorun access is nylorun tenant signing-keys list|rotate|revoke",
   env: 'nylorun env was removed: the SDKs read the Project link themselves. For a process outside the project, give it a key of its own (nylorun tenant keys put <id>) and the Runtime URL "nylorun status" prints.',
   dev: "nylorun dev was removed: run `npx nylorun start` in your project (it creates the project's Tenant and the Project link), then your project's `npm run dev`.",
-  serve: "nylorun serve was removed. Use node dist/src/main.js with NYLORUN_RUNTIME_URL and NYLORUN_SERVER_KEY.",
-  runtime: "nylorun runtime was removed: the local Runtime runs in Docker Compose. Use nylorun up|down|status and nylorun local logs.",
+  runtime: "nylorun runtime was removed: nylorun serve runs a project's agents on this computer, and nylorun up|down|status an installation in Docker Compose.",
 };
 
 const SANDBOX_MOVED: Record<string, string> = {
@@ -177,6 +182,14 @@ async function main() {
   const moved = MOVED[command];
   if (moved) throw usageError(moved);
   if (command === "status" && args.includes("--env")) throw usageError(MOVED.env!);
+
+  if (command === "run" || command === "serve") {
+    // The local Runtime, bundled beside this file (runtime/local).
+    const bundle = new URL("./local/index.js", import.meta.url).href;
+    const { runCommand: run, serveCommand: serve } = (await import(bundle)) as Record<"runCommand" | "serveCommand", (args: string[]) => Promise<number>>;
+    process.exitCode = await (command === "run" ? run! : serve!)(args);
+    return;
+  }
 
   const env = baselineEnv();
   if (command === "studio") {

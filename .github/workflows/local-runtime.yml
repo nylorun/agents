@@ -1,0 +1,102 @@
+# The local Runtime (runtime/local): its event log program (Rust) for each platform, and its tests on
+# it. By hand, from main: the same, then a GitHub release of the programs, whose sha256 sums
+# runtime/local/src/log-release.ts pins.
+name: Local Runtime
+
+on:
+  pull_request:
+    paths:
+      - runtime/local/**
+      - harness/src/**
+      - core/src/harness-api/**
+      - runtime/server/src/mcp/**
+      - runtime/server/src/model/**
+      - runtime/server/src/sandbox/**
+      - .github/workflows/local-runtime.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-runtime-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  log:
+    strategy:
+      matrix:
+        include:
+          # The oldest Ubuntu runners, so the programs run on older systems too.
+          - { runner: ubuntu-22.04, target: linux-x64 }
+          - { runner: ubuntu-22.04-arm, target: linux-arm64 }
+          - { runner: macos-15, target: darwin-arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            runtime/local/log/target
+          key: nylorun-log-${{ matrix.target }}-${{ hashFiles('runtime/local/log/Cargo.lock', 'runtime/local/log/src/**') }}
+          restore-keys: nylorun-log-${{ matrix.target }}-
+      - name: Build
+        working-directory: runtime/local/log
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          cargo fmt --check
+          cargo build --release --locked
+          cp target/release/nylorun-log "$RUNNER_TEMP/nylorun-log-${{ matrix.target }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nylorun-log-${{ matrix.target }}
+          path: ${{ runner.temp }}/nylorun-log-${{ matrix.target }}
+
+  test:
+    needs: log
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, target: linux-x64 }
+          - { runner: macos-15, target: darwin-arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: actions/download-artifact@v7
+        with:
+          name: nylorun-log-${{ matrix.target }}
+          path: ${{ runner.temp }}
+      - run: npm ci
+      - run: npm run build --workspace @nylorun/core --workspace @nylorun/harness
+      - name: Test
+        run: |
+          chmod +x "$RUNNER_TEMP/nylorun-log-${{ matrix.target }}"
+          NYLORUN_LOG_PROGRAM="$RUNNER_TEMP/nylorun-log-${{ matrix.target }}" npm test --workspace @nylorun/local
+
+  release:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          path: programs
+          merge-multiple: true
+      - name: Release the programs
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' runtime/local/log/Cargo.toml | head -1)"
+          (cd programs && sha256sum nylorun-log-*) | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release create "nylorun-log-$version" programs/nylorun-log-* --target "$GITHUB_SHA" --latest=false \
+            --title "nylorun-log $version" --notes "The event log of Nylorun's local Runtime. The nylorun CLI downloads it on first use."

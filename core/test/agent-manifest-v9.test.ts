@@ -271,6 +271,15 @@ const LIBRARY = {
 };
 
 describe("agent plugin folders", () => {
+  it("give an agent with a computer the shell and file tools, listed or not", () => {
+    const front = (plugins: string) => ({ "AGENT.md": md(`name: bot\ndescription: A bot.\n${plugins}`, "Help.\n"), "environment.json": "{}" });
+    const listed = compile(front("plugins: [nylorun-sandbox]\n"));
+    const plain = compile(front(""));
+    expect(errors(plain.diagnostics)).toEqual([]);
+    expect(plain.manifest).toEqual(listed.manifest);
+    expect(compile(front("plugins:\n  - nylorun-sandbox: { tools: [read] }\n")).manifest).not.toEqual(listed.manifest);
+  });
+
   it("compile to agent manifest v9, which lowers to what the same agent-folder/4 folder compiles to", () => {
     const plugin = compile({
       "plugin.json": JSON.stringify({ name: "bot", description: "A bot." }),
@@ -328,7 +337,7 @@ describe("agent plugin folders", () => {
       ...kit,
     });
     expect(errors(listed.diagnostics)).toEqual([]);
-    expect(listed.document!.plugin.plugins).toEqual([{ name: "kit", version: "1.0.0" }]);
+    expect(listed.document!.plugin.plugins).toEqual([{ name: "nylorun-sandbox" }, { name: "kit", version: "1.0.0" }]);
     const unlisted = compile({ "plugin.json": JSON.stringify({ name: "bot" }), "AGENT.md": PLUGIN_ROOT("  - nylorun-plan\n"), "environment.json": "{}", ...kit });
     expect(errors(unlisted.diagnostics).map((item) => item.code)).toEqual(["plugin_unlisted"]);
   });
@@ -365,10 +374,11 @@ describe("agent plugin folders", () => {
   it("gives every Runtime plugin tool combination the same body as agent-folder/4", () => {
     for (const name of PLUGIN_NAMES) {
       const all = pluginTools(name);
-      for (const kept of [all, all.slice(0, 1), []]) {
+      // An empty list leaves nylorun-sandbox off, which agent-folder/4 says by not listing it.
+      for (const kept of name === "nylorun-sandbox" ? [all, all.slice(0, 1)] : [all, all.slice(0, 1), []]) {
         const plugin = compile({
           "plugin.json": JSON.stringify({ name: "bot" }),
-          "AGENT.md": PLUGIN_ROOT(`  - ${name}: { tools: [${kept.join(", ")}] }\n`),
+          "AGENT.md": PLUGIN_ROOT(`  - ${name}: { tools: [${kept.join(", ")}] }\n${name === "nylorun-sandbox" ? "" : "  - nylorun-sandbox: { tools: [] }\n"}`),
           "environment.json": "{}",
         });
         const off = all.filter((tool) => !kept.includes(tool));

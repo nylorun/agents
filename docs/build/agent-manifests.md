@@ -1091,6 +1091,10 @@ Test the app at the address you are given.
 | `credentials` | The keys its commands use: `name`, the variable; `hosts`, where the key may be sent. Never a value.          | None                          |
 | `resources`   | `cpus`, `memory` and `disk`.                                                                                 | The Runtime's defaults        |
 
+An agent with an `environment.json` has the shell and file tools
+(`nylorun-sandbox`) without listing them; `{ nylorun-sandbox: { tools: [read] } }`
+in `plugins` leaves fewer on.
+
 A command sees a placeholder in the variable. The value is added only to a
 request to one of the credential's `hosts`.
 

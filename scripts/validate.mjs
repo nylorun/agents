@@ -18,6 +18,7 @@ async function tests() {
     "create-agent",
   ])
     if (!(skipRuntime && name === "runtime")) await script("test", name);
+  await npm(["test", "--workspace", "@nylorun/local"]);
   await script("test:tooling");
   await npm(["test"], { cwd: join(root, "examples") });
 }

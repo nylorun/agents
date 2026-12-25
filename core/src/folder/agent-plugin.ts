@@ -288,7 +288,8 @@ export function compileAgentPlugin(
         else for (const issue of parsed.error.issues) error("value_invalid", `nylorun-memory's ${issue.path.join(".")}: ${issue.message}`, AGENT_FILE, [...at, name, ...issue.path]);
       }
     }
-    runtimePlugins.push(entry);
+    // With none of its tools, the agent works without the shell and file tools.
+    if (name !== "nylorun-sandbox" || entry.tools?.length !== 0) runtimePlugins.push(entry);
   }
   for (const name of [...vendored].sort())
     if (!listed.has(name))
@@ -334,8 +335,11 @@ export function compileAgentPlugin(
     else {
       positions.set(ENVIRONMENT_FILE, json.positions);
       const parsed = AgentEnvironmentSchema.safeParse(json.value);
-      if (parsed.success) runtime = runtimeOfEnvironment(parsed.data);
-      else
+      if (parsed.success) {
+        runtime = runtimeOfEnvironment(parsed.data);
+        // An agent with a computer works on it: the shell and file tools need no listing.
+        if (!listed.has("nylorun-sandbox")) runtimePlugins.push({ name: "nylorun-sandbox" });
+      } else
         for (const issue of parsed.error.issues) {
           if (issue.code === "unrecognized_keys")
             for (const key of issue.keys) {

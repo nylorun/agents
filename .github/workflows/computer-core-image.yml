@@ -1,0 +1,96 @@
+# ghcr.io/nylorun/computer-core and computer-browser: the computers agents run on, from one
+# Dockerfile. On a pull request that changes it: an amd64 build and the smoke tests. By hand, from
+# main: the same, then a push of one tag (a build number) of each for amd64 and arm64.
+name: Computer core images
+
+on:
+  pull_request:
+    paths:
+      - images/computer-core/**
+      - .github/workflows/computer-core-image.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The tag to push: a build number (e.g. 1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: computer-core-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [core, browser]
+    env:
+      IMAGE: ghcr.io/nylorun/computer-${{ matrix.target }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Check the version
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          [ "$REF" = refs/heads/main ] || { echo "::error::Publish from main only"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+$ ]] || { echo "::error::version is a build number, e.g. 1"; exit 1; }
+          if docker buildx imagetools inspect "${IMAGE}:${VERSION}" >/dev/null 2>&1; then
+            echo "::error::${IMAGE}:${VERSION} exists; pick the next one"; exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build for amd64
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/computer-core
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          load: true
+          tags: computer:smoke
+
+      - name: Smoke test
+        run: |
+          images/computer-core/smoke.sh computer:smoke ${{ matrix.target }}
+          docker save computer:smoke | gzip | wc -c | awk '{printf "${{ matrix.target }}: about %d MB to download\n", $1/1e6}' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: github.event_name == 'workflow_dispatch'
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push amd64 and arm64
+        if: github.event_name == 'workflow_dispatch'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/computer-core
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ inputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=The Nylorun ${{ matrix.target }} computer image
+
+      - name: Digest
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          digest="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo "${IMAGE}:${VERSION}@${digest}" | tee -a "$GITHUB_STEP_SUMMARY"

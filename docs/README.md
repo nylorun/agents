@@ -11,6 +11,7 @@ versioned with the code it describes. Start with the [Quickstart](./quickstart.m
 | [Build](./build/README.md): define | [Agent manifests](./build/agent-manifests.md) · [Agent builder](./build/agent.md) · [Instructions](./build/instructions.md) · [Tools](./build/tools.md) · [MCP](./build/mcp.md) · [Skills](./build/skills.md) · [Plugins](./build/plugins.md) |
 | Build: compose | [Subagents](./build/subagents.md) · [Flows](./build/flows.md) · [Pipe](./build/pipe.md) · [Switch](./build/switch.md) · [Parallel](./build/parallel.md) · [Map](./build/map.md) · [Loop](./build/loop.md) |
 | Build: harnesses | [Bring your own harness](./build/harness.md) · [Harness API](./build/harness-api.md) · [Examples](./build/examples.md) |
+| Run: on this computer | [Run on this computer](./run/local.md) |
 | [Run](./run/README.md): configure | [Local Tenants](./run/tenants.md) · [Models](./run/models.md) · [Tool policy](./run/tool-policy.md) · [Runtime limits](./run/limits.md) · [CLI](./run/cli.md) |
 | Run: agents and sandboxes | [Publishing agents](./run/agents.md) · [Sandboxes](./run/sandboxes.md) · [Secrets and credentials](./run/credentials.md) · [Agent manifests are agents](./run/agent-manifests.md) |
 | Run: sessions | [Sessions](./run/sessions.md) · [Events](./run/events.md) · [Traces](./run/traces.md) · [Pauses and control](./run/control.md) · [Files](./run/files.md) · [Studio](./run/studio.md) · [Webhooks](./run/webhooks.md) · [Agents as MCP servers](./run/mcp.md) |
