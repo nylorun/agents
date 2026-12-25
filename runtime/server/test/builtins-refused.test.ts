@@ -113,7 +113,6 @@ describe("publish refuses memory, triggers and selfWake", () => {
       const saved = await saveFolder(name, {
         "plugin.json": JSON.stringify({ name, description: "Answers." }),
         "AGENT.md": `---\nname: ${name}\ndescription: Answers.\nplugins:\n  - ${plugin}\n---\nAnswer.\n`,
-        "runtime.json": JSON.stringify({ kind: "none" }),
       });
       expectRefused(saved, [field]);
     }
