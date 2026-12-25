@@ -9,7 +9,6 @@ See [contributor commands](../CONTRIBUTING.md).
 
 ## Compatibility and release note
 
-Describe public API changes and generated-shell effects. Add a Changeset for
+Describe public API changes. Add a Changeset for
 package releases; explain when this is repository-only. Release PRs should include
-versions, changelogs, compatibility pins, generated files, both lockfiles, and the
-release plan.
+versions, changelogs, the lockfile and the release plan.

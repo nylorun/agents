@@ -69,7 +69,7 @@ const task = await a2a.send({
 | `metadata`                             | The message's metadata. A message that opens a context may name its model role, `metadata.role`.                                                                              |
 | `extensions`                           | Extension URIs the message's metadata uses.                                                                                                                                                                                                                                        |
 | `delivery`                             | What a message to a busy context does: `queue` (the default), `reject`, or `steer` (Host feature `a2a-steer`): the running turn takes it before its next step. Sent as `metadata.delivery`.                                                                                       |
-| `removeTools`                          | The tools the message's turn may not use, by name, as a session message's [`removeTools`](../run/sessions.md#leave-tools-out-of-a-turn). Sent as `metadata.removeTools`. A new message only: a reply to a paused task answers a turn already running.                           |
+| `removeTools`                          | The tools the message's turn may not use, by name, as a session message's `removeTools`. Sent as `metadata.removeTools`. A new message only: a reply to a paused task answers a turn already running.                           |
 | `skill`                                | A skill a person starts with this message, as a session message's `skill` (Host feature `person-started-skills`). Sent as `metadata.skill`; a new message only.                                                                                                                 |
 | `push`                                 | A push config: `url`, and optionally `token`, `authentication`, and `id`. See [Push notifications](push.md).                                                                                                                                                                |
 | `returnImmediately`                    | Answer at once with the task, instead of waiting.                                                                                                                                                                                                                                  |
@@ -119,8 +119,8 @@ const card = await a2a.card();
 | `call(method, params)`                                                                        | Any                          | One JSON-RPC call, such as `GetTaskPushNotificationConfig`.                                                                                                                                                      |
 
 Each is one JSON-RPC request to
-[`POST /v1/a2a/agents/{name}`](../reference/runtime-api.md#call-an-agent-over-a2a),
-and the card is [`GET /v1/a2a/agents/{name}/card`](../reference/runtime-api.md#get-an-agents-a2a-card).
+`POST /v1/a2a/agents/{name}`,
+and the card is `GET /v1/a2a/agents/{name}/card`.
 A queued message that no turn has taken yet is not a task `ListTasks` lists,
 but `get()` reads it and `cancel()` takes it out of the queue: `CancelTask`
 answers `TASK_STATE_CANCELED`, whether a task runs in its context or not, and
@@ -221,7 +221,7 @@ while (hasMore) {
 
 Pushes can be lost: a receiver down for more than a day, or one that refused
 them. The change feed is the backstop. `listTurnChanges()` calls
-[`GET /v1/turns?changedAfter=<cursor>`](../reference/runtime-api.md#follow-turns-as-they-change)
+`GET /v1/turns?changedAfter=<cursor>`
 and returns the turns that changed after the cursor, in the order they
 changed. A turn appears again each time it changes. Store `cursor` and pass it
 as `changedAfter` next time; it comes back even when `turns` is empty. Without

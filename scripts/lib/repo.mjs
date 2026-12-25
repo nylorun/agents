@@ -5,33 +5,19 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
-export const packages = [
-  "core",
-  "harness",
-  "agents",
-  "admin",
-  "runtime",
-  "studio",
-  "nylorun",
-  "cli",
-  "create-agent",
-];
+/** The published packages, each after the ones it depends on. */
+export const packages = ["core", "harness", "agents", "runtime", "nylorun"];
 /**
- * Where each package lives, relative to the repository root. runtime/ is
- * ghcr.io/nylorun/runtime's server and studio/ is ghcr.io/nylorun/studio;
- * harness/ is the agent loop the Runtime image runs; sdks/ and cli/ hold the
- * npm-only packages.
+ * Where each package lives, relative to the repository root. `runtime` is the
+ * code every Runtime runs; the small Runtime itself is runtime/local, which
+ * nylorun carries.
  */
 export const PACKAGE_PATHS = {
   core: "core",
   harness: "harness",
   agents: "sdks/agents",
-  admin: "sdks/admin",
-  runtime: "runtime/server",
-  studio: "studio",
+  runtime: "runtime/shared",
   nylorun: "cli/nylorun",
-  cli: "cli/legacy",
-  "create-agent": "cli/create-agent",
 };
 /** The directory of a package, relative to the repository root. */
 export const packagePath = (name) => {
@@ -41,7 +27,7 @@ export const packagePath = (name) => {
 };
 /**
  * The npm name of a package. Every package is `@nylorun/<name>` except
- * `nylorun`, the unscoped local Tenant command (`npx nylorun start`).
+ * `nylorun`, the command line tool (`npx nylorun`).
  */
 export const packageName = (name) => (name === "nylorun" ? "nylorun" : `@nylorun/${name}`);
 /** The package of an npm name (the inverse of packageName); packagePath gives its directory. */

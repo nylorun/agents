@@ -1,12 +1,11 @@
-# Agent manifests
+# Agent folders
 
-Write an agent as a folder of Markdown and JSON, check it offline, and publish it with nylorun apply.
+Write an agent as a folder of Markdown and JSON, check it offline, and run it.
 
 ```sh
-npx nylorun init agents/support
-npx nylorun check agents/support
-npx nylorun apply agents/support
-npx nylorun chat support --message "Why was I charged twice in March?"
+npx nylorun@beta init agents/support
+npx nylorun@beta check agents/support
+npx nylorun@beta run agents/support "Why was I charged twice in March?"
 ```
 
 <!-- doc-test: folder support AGENT.md -->
@@ -19,53 +18,33 @@ You answer questions about invoices and refunds. If a question is not about
 billing, say so and stop.
 ```
 
-An agent manifest is the definition of an [agent](../run/agents.md): what runs
-inside the agent loop (instructions, MCP servers, skills, plugins, subagents)
-and what the Runtime provides around it (a sandbox or none, network, secret
-slots). You write it as a folder: `AGENT.md` with its name, description and
-instructions, and optional JSON files. `nylorun check` compiles the folder
-offline into the manifest the Runtime runs. `nylorun apply` sends the folder to
-the Runtime, which compiles it again with the same compiler, publishes the
-agent's next version, and keeps the files byte for byte as that version's
-source. `nylorun chat` opens a session on the latest version. Sessions run the
-published manifest, never the files.
+`AGENT.md` holds the agent's name, description and instructions, and optional
+JSON files hold the rest. `nylorun check` compiles the folder offline into the
+manifest every Runtime runs. The same folder runs [on your computer](../run/local.md)
+and on a server Runtime, such as [Nylorun Managed Agents](https://docs.nylorun.com).
+Parts that only a server Runtime runs say so.
 
 A manifest can also be built in TypeScript with the [Agent builder](agent.md),
-or written as [one JSON document](#agent-manifest-json). Publishing, versions
-and pinning are on [Agents](../run/agents.md).
+or written as [one JSON document](#agent-manifest-json).
 
 ## The loop
 
-| Step    | Command                                                                       | Does                                                                                                                                                                                  |
-| ------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Write   | `nylorun init <path> [--description <text>] [--example]`                      | Writes `<path>/AGENT.md` with its frontmatter and a line of instructions. The agent is named after the path's last segment.                                                          |
-| Check   | `nylorun check [<dir>...] [--fix] [--explain] [--json]`                       | Compiles each folder with the Runtime's compiler and prints every problem by file, line and column. Reads no Runtime. See [Fix](#fix), [Explain](#explain) and [In CI](#in-ci).    |
-| Publish | `nylorun apply [<dir>...] [--dry-run] [--if-match <n>] [--watch [--save]]`    | Checks each folder, plans the publish on the Runtime, then publishes the next version under `If-Match`. `--dry-run` prints the plan and the compiled manifest and publishes nothing. |
-| Talk    | `nylorun chat <agent>[@<n>] [--session <id>] [--message <text>]`                  | Opens a session on the agent (its latest version, or version `n`), sends a message, and prints the reply as it comes.                                                       |
+| Step  | Command                                                  | Does                                                                                                                            |
+| ----- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Write | `nylorun init <path> [--description <text>] [--example]` | Writes `<path>/AGENT.md`. The agent is named after the path's last segment.                                                      |
+| Check | `nylorun check [<dir>...] [--fix] [--explain] [--json]`  | Compiles each folder and prints every problem by file, line and column. See [Fix](#fix), [Explain](#explain) and [In CI](#in-ci). |
+| Run   | `nylorun run <dir> "<instruction>"`                      | Runs the agent on this computer. See [Run on this computer](../run/local.md).                                                    |
 
-`init <path>` names the agent after the path's last segment: `init agents/hello`
-writes `agents/hello/AGENT.md` for the agent `hello`. `--example` also writes
-`mcp.json` (an MCP server with a `Bearer ${ORDERS_MCP_TOKEN}` header) and a
-`README.md` that explains it. The first run in a project, the nearest
-directory with `.git`, also writes `.gitattributes` (`* text=auto eol=lf`),
-adds `.nylorun/credentials.json` to `.gitignore`, and maps the folder's JSON
-files to their [schemas](#editor-schemas) in `.vscode/settings.json`, each only
-when it is missing:
+`--example` also writes `mcp.json` (an MCP server with a
+`Bearer ${ORDERS_MCP_TOKEN}` header) and a `README.md` that explains it. The
+first run of `init` in a project, the nearest directory with `.git`, also writes
+`.gitattributes` (`* text=auto eol=lf`), adds `.env` to `.gitignore`, and maps
+the folder's JSON files to their [schemas](#editor-schemas) in
+`.vscode/settings.json`, each only when it is missing.
 
-```text
-$ npx nylorun init agents/hello --example
-Wrote agents/hello/: AGENT.md, mcp.json, README.md.
-Wrote .gitattributes (* text=auto eol=lf), so a Windows checkout keeps LF line endings.
-Added .nylorun/credentials.json to .gitignore.
-Mapped the agent folder files to their JSON Schemas in .vscode/settings.json.
-Next: nylorun run agents/hello "<instruction>" to run it on this computer. To publish it: nylorun check agents/hello, then nylorun apply agents/hello, then nylorun chat hello.
-```
-
-`check` and `apply` take a folder that holds `AGENT.md`, or a folder of such
-folders: `npx nylorun check agents/` checks each subfolder with an `AGENT.md`.
-`check` exits 1 when a folder does not compile. `apply` checks every folder
-before it sends anything, so one broken folder stops the whole apply. The
-example compiles, with a slot derived for its credential:
+`check` takes a folder that holds `AGENT.md`, or a folder of such folders, and
+exits 1 when one does not compile. The example compiles, with a slot derived for
+its credential:
 
 ```text
 $ npx nylorun check agents/hello
@@ -73,37 +52,6 @@ agents/hello/mcp.json:7:26 info: A bearer slot ORDERS_MCP_TOKEN is derived for h
 agents/hello/README.md note: Kept with the source; not part of the agent
 agents/hello: ok, agent manifest hello (3 files, agent-folder/1)
 ```
-
-`orders.example.com` does not answer: replace the example server with your
-own, or delete `mcp.json`, before you talk to the agent.
-
-`apply --watch` checks and plans again on each change to the folders, and to
-the files their `runtime.json` [extends](#extends), until interrupted. With
-`--save` it also publishes each change. A plan prints a change to the
-instructions as a text diff, in `-` and `+` lines.
-
-`chat <agent>` opens a new session, or the one `--session <id>` names, which is
-created with that id when it does not exist, so one session can carry across
-runs. Each session owns its sandbox. A session keeps the version it opened on: after an `apply`, open a new session to
-run the new version.
-
-An agent whose MCP server needs a credential gets it from the session's
-secrets. Open the session, write the slot's value there, then talk to the agent
-in that session:
-
-```sh
-npx nylorun apply agents/triage
-npx nylorun sessions create --agent triage --id triage
-printf %s "$GITHUB_TOKEN" | npx nylorun sessions secrets put triage GITHUB_TOKEN
-npx nylorun chat triage --session triage --message "Triage acme/api#42"
-```
-
-A session's secrets take the slots of the agent version its sandbox runs, with
-each slot's type and URL. See [Sandboxes](../run/sandboxes.md) and
-[Secrets and credentials](../run/credentials.md).
-
-The commands act on the project's local Tenant, or on the Runtime that
-`NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` name. See [CLI](../run/cli.md).
 
 ## Layout
 
@@ -137,9 +85,7 @@ Not in this release:
   the tool from a remote MCP server and declare it in [`mcp.json`](#mcpjson).
   See [Tools](tools.md).
 * `triggers/<id>.md`, the `memory` key and `runtime.json`'s `triggers` and
-  `selfWake` still compile, and the publish is refused with
-  `400 builtin_unavailable`. See [Triggers](../run/triggers.md) and
-  [Agent memory](../run/memory.md).
+  `selfWake` still compile, and every Runtime refuses to run them.
 
 ## Formats
 
@@ -184,7 +130,7 @@ Answer with one label (bug, feature, question or docs), a priority from p0
 | `name`                     | Required. 1 to 64 letters, digits, `.`, `_` and `-`, starting with a letter or digit.                                                                                                                                        |                               | `name`                                           |
 | `description`              | Required. A non-empty string, at most the Tenant's `manifestDescriptionChars` (1024 by default), checked at publish.                                                                                                         |                               | `description`                                    |
 | `format`                   | `agent-folder/1` to `agent-folder/4`, or `1` to `4`. See [Formats](#formats).                                                                                                                                                | `agent-folder/1`              |                                                  |
-| `harness`                  | A harness id: a lowercase letter, then 1 to 62 lowercase letters, digits and `-`. Any harness other than `nylorun` needs a `runtime.json` of kind `pod` with an `image`. See [Harness](harness.md).                           | `nylorun`                     | `harness.id`                                     |
+| `harness`                  | A harness id: a lowercase letter, then 1 to 62 lowercase letters, digits and `-`. Any harness other than `nylorun` needs a `runtime.json` of kind `pod` with an `image`.                           | `nylorun`                     | `harness.id`                                     |
 | `outputSchema`             | A path to a [JSON Schema file](#schema-files), or the schema inline.                                                                                                                                                         | None                          | `harness.outputSchema`                           |
 | `mcpServers`               | This agent's settings for each server of `mcp.json`. See [This agent's settings](#this-agents-settings).                                                                                                                    | None                          | `harness.mcpServers.<server>.deferred`, `.tools` |
 | `skills`                   | This agent's settings for each skill of `skills/`: the `secrets` its scripts read. See [skills/](#skills). In a subagent file, the list of the library's skills it gets.                                                     | None                          | `harness.skills.<name>.secrets`                  |
@@ -192,7 +138,7 @@ Answer with one label (bug, feature, question or docs), a priority from p0
 | `engine`                   | `agent-folder/2`: the engine features the agent gets. `agent-folder/3` and `4`: only `outputs` and `toolSearch`. See [Engine features](#engine-features).                                                                   | None                          | `harness.engine`                                 |
 | `plugins`                  | `agent-folder/3` and `4`: the Runtime's plugins the agent uses, by name. See [The Runtime's plugins](#the-runtimes-plugins).                                                                                                | None                          | `harness.engine.plugins`                         |
 | `model`                    | The model the agent runs on, as `<provider>/<model>`, such as `anthropic/claude-sonnet-4-5`, at most 200 characters. Any other shape is `value_invalid`. See [The agent's model](#the-agents-model).                         | The Tenant's model            | `harness.model`                                  |
-| `effort`                   | How hard the model reasons: `low`, `medium`, `high`, `xhigh` or `max`. A subagent with none takes its agent's on the same model. See [Reasoning effort](../run/models.md#reasoning-effort). | The operator's default (`medium`) | `harness.effort`                                 |
+| `effort`                   | How hard the model reasons: `low`, `medium`, `high`, `xhigh` or `max`. A subagent with none takes its agent's on the same model. | The operator's default (`medium`) | `harness.effort`                                 |
 | `roles`                    | A map from a role's name (a lowercase letter, then up to 31 lowercase letters, digits and `-`) to a model, `<provider>/<model>`. See [The agent's model](#the-agents-model).                                               | None                          | `harness.roles`                                  |
 | `loop`                     | The harness's own settings, passed to it with each turn. See [Loop settings](#loop-settings).                                                                                                                                | None                          | `harness.loop`                                   |
 | `metadata`                 | A map of your own.                                                                                                                                                                                                             | None                          | `metadata`                                       |
@@ -224,7 +170,7 @@ leaving `model` out.
 `roles` names a model per role. A session opened with a `role`
 (`createSession({ agent, role })`) runs on that role's model; a role the
 version does not declare is `400 unknown_role`. It needs the Host feature
-`model-roles`. See [Models](../run/models.md).
+`model-roles`.
 
 ### Loop settings
 
@@ -270,13 +216,13 @@ share of the model's context window, the agent's MCP tools behind
 `tool_search`. Under `format: agent-folder/2`, an agent gets only what it
 declares, and a feature that is off adds no tool and no text. In every format,
 the file tools are always on: `share_file`, `read_result`, and `read_input`
-without a sandbox (the core plugin `nylorun-files`; see [Files](../run/files.md)).
+without a sandbox (the core plugin `nylorun-files`; see Files).
 
 | Feature              | Declared by                                                                                  | Adds                                                                                                |
 | -------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Shell and file tools | `engine.sandbox`: any of `bash`, `read`, `write`, `edit`, `grep`, `glob`. Needs a sandbox.   | Those tools and the sandbox text.                                                                   |
 | Tool search          | `engine.toolSearch`                                                                          | `tool_search` and `tool_call` when the agent's MCP tool schemas pass the deferral threshold.        |
-| Tools from code      | `engine.programmaticTools`. Needs a computer and `bash`; allowed in every format.             | Commands may call the agent's MCP tools from code, and the `programmatic_tools` text. See [Programmatic tool calling](programmatic-tools.md). |
+| Tools from code      | `engine.programmaticTools`. Needs a computer and `bash`; allowed in every format.             | Commands may call the agent's MCP tools from code, and the `programmatic_tools` text. |
 | Plan, connections    | `loop.plan`, `loop.connections`, `loop.ask`                                                  | `update_plan`, `request_connection`, `ask`, and their text. See [Loop settings](#loop-settings).    |
 | Skills               | `skills/`                                                                                    | `load_skill`, `read_skill_resource`, and the skills catalog.                                        |
 
@@ -344,7 +290,7 @@ when the agent has a sandbox and its folder predates plugins.
 The model reads each of these tools as a tool of the server `nylorun`:
 `nylorun__bash`, `nylorun__update_plan`, `nylorun__ask`. The Runtime's text for
 them comes under one heading, with a section for each plugin that has a tool
-on. A [tool policy](../run/tool-policy.md) rule, an approval and the session's
+on. A tool policy rule, an approval and the session's
 log name each tool by its own name (`bash`, `update_plan`), not
 `nylorun__bash`; a message's `removeTools` takes the name the model reads,
 such as `nylorun__ask`.
@@ -456,10 +402,10 @@ compiler leaves out of the manifest.
 | `storage`              | Pods: the volume's size, default `5GiB`.                                                                                                                                                                                                   |
 | `network.allowedHosts` | Hosts the sandbox may reach, within the Tenant's network limit. No egress without it. Pods also take `*.example.com` patterns. Private networks, loopback, the host and cloud metadata endpoints are always blocked.                     |
 | `lifecycle`            | `idle`: how long the sandbox may sit unused before it is paused, over the Tenant's `limits.idle`. `deleteAfter` is ignored, with a publish warning: retention is the Tenant's `lifecycle.deleteAfter`.                                    |
-| `setup`                | Pods: `{ command, cwd?, timeout? }` commands run with `/bin/sh -c` when the sandbox's disk is made or reset, before any turn. `cwd` defaults to `/workspace`, `timeout` to `10m`, at most the Tenant's `setupCommandMs`. They get the session's vault variables as stand-ins, and each run is a [`sandbox.setup_completed`](../run/events.md#sandbox-payloads) event. |
+| `setup`                | Pods: `{ command, cwd?, timeout? }` commands run with `/bin/sh -c` when the sandbox's disk is made or reset, before any turn. `cwd` defaults to `/workspace`, `timeout` to `10m`, at most the Tenant's `setupCommandMs`. They get the session's vault variables as stand-ins, and each run is a `sandbox.setup_completed` event. |
 | `files`                | Pods: files copied in when the disk is made or reset, before `setup`: `{ path, files }` (files by hash, as [`files/`](#files) makes). `path` is `/workspace` or below. A session's file is refused (protocol 23). |
 | `env`                  | Pods: plain environment variables (at most 100 entries, values up to 8192 bytes, no `NYLORUN_` prefix) passed to setup and sandbox commands; secrets of the same name take precedence.                                                 |
-| `limits`               | `artifacts` (`fileBytes`, `totalBytes`), `skills` (`totalBytes`) and `disk` (`versionBytes`, `versionEntries`): lower than the Tenant's limits for this agent. See [Runtime limits](../run/limits.md).                                 |
+| `limits`               | `artifacts` (`fileBytes`, `totalBytes`), `skills` (`totalBytes`) and `disk` (`versionBytes`, `versionEntries`): lower than the Tenant's limits for this agent.                                 |
 | `secrets`              | The [secret slots](#secret-slots) the agent needs: each one's name, type, binding, whether it is `required`, and a `description`. Never a value.                                                                                         |
 | `triggers`, `selfWake` | Not in this release: the publish is refused (`400 builtin_unavailable`).                                                                                                                                                                   |
 
@@ -467,12 +413,10 @@ Without `runtime.json`, the agent has no sandbox (kind `none`). A folder
 without one that still needs a runtime section, for a
 [derived slot](#secret-slots) or `files/`, compiles with `{ "kind": "none" }`
 plus those. Each session owns its sandbox; its subagents run on
-it, and need the same sandbox settings while they run at once. See
-[Sandboxes](../run/sandboxes.md).
+it, and need the same sandbox settings while they run at once.
 
-Every sandbox is a pod, locally too: a local Tenant needs a Kubernetes
-cluster (`npx nylorun local sandbox enable`, once per Tenant). Until then a
-session on a `pod` agent is refused, and the message says what to run.
+On your computer an agent plugin's [`environment.json`](#environmentjson) names the
+computer instead.
 
 ### extends
 
@@ -494,7 +438,7 @@ session on a `pod` agent is refused, and the message says what to run.
 ```
 
 `extends` names a shared runtime file outside the folder, by a path from the
-folder. `nylorun check`, `nylorun apply` and `packFolder` merge it under the
+folder. `nylorun check` and `packFolder` merge it under the
 folder's file: the folder's keys win, objects merge, and arrays replace. The
 folder above runs on a pod with 2 CPUs and `4GiB`. They send the merged
 `runtime.json`, and record the files it came from in `.nylorun/origin.json`,
@@ -581,13 +525,12 @@ server's name in `mcp.json`:
 | `credential` | A plugin's server only: the secret slot it authenticates with. A server in `mcp.json` names its credential in a header instead. See [Plugins](#plugins). |
 
 A name that `mcp.json` does not declare is `server_unknown`. Which calls wait
-for a person is the Tenant's [tool policy](../run/tool-policy.md), which names
-an MCP tool by its server and its own name,
-`{ "server": "github", "tool": "issue_read" }`. `approval` in a tool's settings
+for a person is a rule in [`tool-policy.json`](../run/local.md#approvals), which names an MCP tool by its
+server and its own name, `{ "server": "github", "tool": "issue_read" }`. `approval` in a tool's settings
 is an `approval_removed` error:
 
 ```text
-agents/orders/AGENT.md:7:20 error: approval is not set in an agent folder: tool approvals are the Tenant's tool policy, decided at the Tool Gate for every agent. To have a person approve a call, add a rule with "effect": "ask" for the tool to the Tenant's tool policy (nylorun tenant tool-policy put <file>, or PUT /v1/tenant/tool-policy)
+agents/orders/AGENT.md:7:20 error: approval is not set in an agent folder: tool approvals are rules in tool-policy.json, beside AGENT.md. To have a person approve a call, add one: { "rules": [{ "effect": "ask", "server": "<server>", "tool": "<tool>" }] }. A server Runtime applies its own tool policy instead
 ```
 
 ## skills/
@@ -755,11 +698,8 @@ give each URL its own slot.
 | `environment_secret`   | `allowedHosts`, `inject?`                            |
 | `environment_variable` | None                                                 |
 
-A slot's value lives in the session's secrets, never in the manifest:
-`npx nylorun sessions secrets put <session> <name>` (the value on standard
-input), or `client.secrets.put(sessionId, name, { value })`, before or after
-the session's first turn (see
-[The loop](#the-loop)). See [Secrets and credentials](../run/credentials.md).
+A slot's value is never in the manifest. On your computer it comes from
+[`.env`](../run/local.md#keys); a server Runtime keeps it with the session.
 
 ## Subagents
 
@@ -1059,7 +999,7 @@ notes/
 ```
 
 `.nyloignore` in a folder names, in gitignore syntax, the files that packing
-leaves out: `nylorun check`, `nylorun apply` and `packFolder` neither compile
+leaves out: `nylorun check` and `packFolder` neither compile
 nor upload them. Packing always skips `.git`, `.hg`, `.svn` and
 `node_modules`, and follows no symbolic link. `.nyloignore` itself is kept with
 the source.
@@ -1082,14 +1022,13 @@ the source.
 | `files/**`                                               | `runtime.files[]`, `{ path: "/workspace", files }`                                 |
 | Anything else                                            | Nothing; kept with the source                                                      |
 
-`nylorun apply <dir> --dry-run` prints the compiled manifest, and
-`nylorun check <dir> --json` prints it offline. The same folder always
+`nylorun check <dir> --json` prints the compiled manifest. The same folder always
 compiles to the same manifest, whatever order its files are listed in.
 
 ## Agent manifest JSON
 
-A manifest can be published as one JSON document instead of a folder: with
-`client.agents.publish(document)`, or `PUT /v1/agents/{name}` with the
+A manifest can be published to a server Runtime as one JSON document instead of a
+folder: with `client.agents.publish(document)`, or `PUT /v1/agents/{name}` with the
 document as its body. A document may start with a `$schema` URL for editors;
 clients drop it before they publish. A version published as JSON has no
 source folder.
@@ -1097,7 +1036,7 @@ source folder.
 ### Agent manifest v8
 
 The folder of the [AGENT.md](#agentmd) and [mcp.json](#mcpjson) examples
-compiles to this document, which `nylorun apply --dry-run` prints:
+compiles to this document:
 
 ```json
 {
@@ -1139,7 +1078,7 @@ compiles to this document, which `nylorun apply --dry-run` prints:
 
 | `harness` field | Meaning                                                                                                                                   |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`            | The harness that runs the loop. Default `nylorun`, ours. Another needs `runtime.kind: "pod"` with an `image`. See [Harness](harness.md). |
+| `id`            | The harness that runs the loop. Default `nylorun`, ours. Another needs `runtime.kind: "pod"` with an `image`. |
 | `instructions`  | Strings, in order. See [Instructions](instructions.md).                                                                                   |
 | `tools`         | Agents used as tools, each embedding its agent. See [Subagents](subagents.md).                                                   |
 | `skills`        | Skills by name, each with its files by hash and the `secrets` its scripts read. See [Skills](skills.md).                                 |
@@ -1242,7 +1181,7 @@ them. A problem one edit fixes ends `(fixable with --fix)`.
 Messages name the field, what it takes, and what to do:
 
 ```text
-agents/old/runtime.json:1:11 error: "kind" "virtual" was removed: every sandbox runs as a pod on Kubernetes. Set it to "pod" (the Runtime needs a cluster: `nylorun local sandbox enable`) or to "none" for an agent with no sandbox. Fix: set "kind": "pod" in runtime.json
+agents/old/runtime.json:1:11 error: "kind" "virtual" was removed: every sandbox runs as a pod on Kubernetes. Set it to "pod" or to "none" for an agent with no sandbox. Fix: set "kind": "pod" in runtime.json
 ```
 
 The Runtime answers a folder that does not compile with `422 folder_invalid`,
@@ -1277,7 +1216,7 @@ one.
 | `format_unsupported`, `engine_format`, `v3_key`, `v3_refused`                                          | A `format` other than 1 to 4; `engine:` or `memory.index` in `agent-folder/1`; `plugins:` before `agent-folder/3`; a key the Runtime's plugins replace. See [Formats](#formats).            |
 | `engine_subset`, `engine_text_missing`, `engine_text_empty`                                            | A subagent's `engine:` beyond its parent's; an `engine.instructions` file that is missing or empty.                                                                                          |
 | `plugin_unknown`, `plugin_needs_computer`, `plugin_subset`, `tool_unknown`, `server_reserved`, `skill_reserved` | A Runtime plugin's name, sandbox, subagent subset, tool, server name or skill name gone wrong. See [The Runtime's plugins](#the-runtimes-plugins).                               |
-| `flow_removed`                                                                                         | A `flow.json`, or `flow` in a subagent file. Flows are no longer supported: see the [migration notes](../upgrading/migration.md#flows-removed). |
+| `flow_removed`                                                                                         | A `flow.json`, or `flow` in a subagent file. Flows are no longer supported: see the migration notes. |
 | `agent_name`, `tool_twice`, `input_schema_refused`                                    | An `agents/<id>/` with a bad id, two subagents of one name, or `inputSchema`, which was a flow's.                                                  |
 | `nested_refused`, `subagent_depth`, `credential_unsupported`                                           | What a subagent does not take. See [Subagent folders](#subagent-folders).                                                                                                 |
 | `subagent_folder`, `subagent_file`, `library_unknown`                                                  | A folder under `agents/` in `agent-folder/4`, a subagent file in an older format, or a narrowing name the library doesn't hold. See [Subagent files](#subagent-files).                      |
@@ -1308,22 +1247,6 @@ Each secret warning says that the folder is kept byte for byte as the
 version's source, readable by anyone with `agents:read`, and where a secret
 goes instead: a `${NAME}` slot, with its value in the session's secrets. Leave
 a secret file out of the upload with [`.nyloignore`](#nyloignore).
-
-### What only the publish checks
-
-`check` runs every rule that needs no Runtime, so a folder that passes it
-fails a publish only on what depends on the Tenant or on this release:
-
-* The Tenant's [Runtime limits](../run/limits.md): the description's length,
-  the secret slots, and the hosts `network.allowedHosts` may name.
-* Files the Runtime does not hold (`definition_files_missing`).
-* Folder limits the Tenant set lower than the defaults (see [Limits](#limits)).
-* Memory, triggers and `selfWake`, not in this release
-  (`400 builtin_unavailable`). `publishFolder` in the SDK refuses the first
-  before sending.
-
-Run `npx nylorun apply <dir> --dry-run` to see them before a publish. The plan
-lists each among its `errors`.
 
 ### Fix
 
@@ -1397,75 +1320,20 @@ features as `explain`.
 | One Markdown or JSON file the compiler reads | 1 MiB                | `folderTextFileBytes` |
 | A path                                       | 1 to 1024 characters | Fixed                 |
 
-The first three are the Tenant's [Runtime limits](../run/limits.md), set with
-`nylorun tenant settings limits put` or Studio's **Limits** tab. A folder over
-`folderFiles` or `folderBytes` is `413 limit_exceeded`, with `details.limit`
-naming the limit, and a file over `folderTextFileBytes` is
-`422 folder_invalid`. `nylorun check`, `nylorun apply` and `packFolder` hold a
-folder to the defaults whatever the Tenant sets, so a raised limit helps only
-a client that packs the folder itself.
-
-Each file is also uploaded as a definition file, within the Tenant's limits.
-A skill's files count toward the skill limit, as any skill's do.
-
-## The source
-
-Each version published from a folder keeps the folder as its source: every
-file, byte for byte, `README.md` included. A version's `source` gives its
-`compiler`, `files` and `bytes`; a version published as JSON has none.
-Reading it takes `agents:read`.
-
-A publish whose compiled manifest equals the latest version publishes nothing:
-it answers `unchanged`. When only files outside the agent changed, such as
-`README.md`, it also notes `source_not_saved`: the new source is not kept.
-
-| Call                                               | Returns                                                                                                                                                  |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `client.agents.source(name, version)`              | `GET /v1/agents/{name}/versions/{version}/source`: `{ compiler, files, bytes, entries }`, each entry `{ path, size, sha256 }`.                          |
-| `client.agents.sourceFile(name, version, path)`    | `GET /v1/agents/{name}/versions/{version}/source/files/{path}`: one file's bytes.                                                                       |
-| `client.agents.sourceDiff(name, from, to)`         | `GET /v1/agents/{name}/source/diff?from=&to=`: what changed between two versions' folders.                                                              |
-
-Studio shows a version's folder in the agent's **Source** view, each file
-marked when it was added or changed since the version before. See
-[Studio](../run/studio.md).
-
-### Compare versions
-
-<!-- doc-test: typescript -->
-```ts
-import { createClient } from "@nylorun/agents";
-
-const client = await createClient();
-const diff = await client.agents.sourceDiff("triage", 2, 3);
-
-for (const file of diff.added) console.log("+", file.path);
-for (const file of diff.removed) console.log("-", file.path);
-for (const file of diff.changed) console.log("~", file.path, file.from.size, "->", file.to.size);
-console.log(diff.unchanged, "files unchanged");
-```
-
-`added` and `removed` list the files only `to` or only `from` holds,
-`changed` the files both hold with other bytes, by SHA-256, each as `from`
-held it and as `to` does, and `unchanged` counts the rest. Each list is
-sorted by path. Either version published as JSON is `404`, and a `from` or
-`to` that is not a version number `400`.
+`nylorun check` and `packFolder` hold a folder to the defaults. A server Runtime
+may set its own for the first three.
 
 ## Convert
 
 | Command                                                | Writes                                                                                                                                                       |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `nylorun pull <name>[@<v>] [--out <dir>]`              | The folder a version was published from, byte for byte. A version published as JSON has none: it says to use `export --folder`.                             |
-| `nylorun export --folder <name>[@<v>] [--out <dir>]`   | The folder of a published manifest, for a version published as JSON or from TypeScript.                                                                      |
-| `nylorun migrate folder <dir> [--out <dir>]`           | The folder of a [three-file](#three-files) folder, with its skills. Reads no Runtime.                                                                        |
+| `nylorun migrate folder <dir> [--out <dir>]`           | The folder of a [three-file](#three-files) folder, with its skills.                                                                         |
 | `nylorun migrate folder <dir> --to 2\|3\|4\|plugin`    | The folder in a later [format](#formats), in place. It writes only when every agent keeps the same tools and features, and stops, writing nothing, otherwise. |
 
-Each writes to `--out`, by default `./<name>`, and never writes over a file
-with other bytes. `pull` and `export` default to the latest version.
-`export --folder` and `migrate folder` say whether the folder compiles back to
-the same manifest, and note what they write differently. A published manifest
-names a skill's files by hash only, so `export` leaves them for you to copy
-in; `migrate folder` reads them from the three-file folder, and moves each
-`SKILL.md`'s `secrets` to `AGENT.md`.
+Without `--to`, it writes to `--out`, by default `./<name>`, and never writes over
+a file with other bytes. It says whether the folder compiles back to the same
+manifest, notes what it writes differently, and moves each `SKILL.md`'s `secrets`
+to `AGENT.md`.
 
 `--to 3` writes the Runtime's plugins that keep what each agent gets today,
 turns off the tools it didn't have, and checks that every agent keeps the same
@@ -1478,64 +1346,7 @@ library. `--to plugin` adds `plugin.json`, turns `runtime.json` into
 is not the computer, and on subagent
 folders (move them to `agent-folder/4` first).
 
-In code, `folderOfManifest(manifest)` from `@nylorun/agents` is the converter
-`export --folder` runs:
-
-<!-- doc-test: typescript -->
-```ts
-import { createClient, folderOfManifest } from "@nylorun/agents";
-
-const client = await createClient();
-const latest = await client.agents.get("triage");
-
-const { files, exact, notes } = folderOfManifest(latest.manifest);
-// files: each path with its text or bytes; exact: compiles back to the same manifest
-console.log(files.size, exact);
-for (const note of notes) console.log(note);
-```
-
-## Publish from code
-
-<!-- doc-test: typescript -->
-```ts
-import { checkFolder, createClient, diagnosticLine, packFolder } from "@nylorun/agents";
-
-const folder = await packFolder("agents/triage");
-
-// Offline, as nylorun check does.
-const checked = await checkFolder(folder);
-for (const diagnostic of checked.diagnostics) console.log(diagnosticLine(diagnostic));
-if (!checked.manifest) process.exit(1);
-
-const client = await createClient();
-const plan = await client.agents.planFolder(folder);
-if (plan.errors.length > 0) throw new Error(plan.errors.join("\n"));
-
-const published = await client.agents.publishFolder(folder, { ifMatch: plan.from ?? 0 });
-await client.createSession({ agent: `${published.manifest.name}@${published.manifest.version}` });
-```
-
-| Call                                               | Does                                                                                                                                                                                                                              |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packFolder(dir)`                                  | Lists the folder's files with their sizes and SHA-256. Leaves out what `.nyloignore` names, skips `.git`, `.hg`, `.svn` and `node_modules`, follows no symbolic link (`skipped`), and resolves [`extends`](#extends). Node only. |
-| `checkFolder(folder)`                              | Compiles it offline: `{ manifest?, document?, diagnostics, compiler }`.                                                                                                                                                           |
-| `client.agents.planFolder(folder, { ifMatch? })`   | What a publish would do, plus the compiled `manifest`, the `diagnostics` and the `compiler`. See [Agents](../run/agents.md).                                                                                                    |
-| `client.agents.publishFolder(folder, { ifMatch? })` | Publishes it, uploading the files the Runtime lacks.                                                                                                                                                                            |
-| `diagnosticLine(diagnostic)`                       | A diagnostic as `file:line:column severity: message`.                                                                                                                                                                             |
-| `folderOfManifest(manifest)`                       | The folder of a manifest: `{ files, exact, notes }`. See [Convert](#convert).                                                                                                                                                     |
-| `ignoreMatcher(text)`                              | A matcher for `.nyloignore` text: `(path, directory?) => boolean`.                                                                                                                                                                |
-
-`planFolder` and `publishFolder` compile the folder first, and throw
-`FolderInvalidError`, with every diagnostic, before they send anything.
-
-Any other client sends the folder by hash: each file with
-`PUT /v1/definition-files/sha256:<hex>`, then `PUT /v1/agents/{name}` with
-`Content-Type: application/vnd.nylorun.folder+json` and the body
-`{ "format": "nylorun.folder.v2", "entries": [{ "path": "AGENT.md", "size": 182, "sha256": "<hex>" }] }`,
-every file listed. `?dryRun=true` and `If-Match` work as for a JSON body. A
-file the Runtime does not hold is `400 definition_files_missing`. The compiler
-is `compileAgentFolder` in `@nylorun/core/folder`; such a client leaves out
-what `.nyloignore` names and resolves `extends` itself.
+In code, `folderOfManifest(manifest)` from `@nylorun/agents` writes a manifest as a folder.
 
 ## Examples
 
@@ -1576,10 +1387,7 @@ sandbox.
 The `triage` folder of this page, `AGENT.md`, `mcp.json`, `runtime.json` and
 `output.schema.json`, is an agent with GitHub's MCP server. `runtime.json`
 declares the `GITHUB_TOKEN` slot itself, with a description, so nothing is
-derived. A smaller version, with no `runtime.json`, so that its slot is
-derived, is
-[`examples/agents/triage`](https://github.com/nylorun/agents/tree/main/examples/agents/triage)
-in the `nylorun/agents` repository.
+derived.
 
 ### An agent used as a tool
 
@@ -1595,7 +1403,7 @@ agent manifest v9: a read-only shell in its sandbox and a plan.
 
 `agent.manifest.json`, with its `harness.manifest.json` and
 `runtime.manifest.json`, is the three-file format, and it is deprecated.
-`nylorun apply` and `composeManifest()` still read it, and warn:
+`composeManifest()` still reads it, and warn:
 
 ```text
 triage: warning: agent.manifest.json (the three-file format) is deprecated: nylorun migrate folder agents/triage writes it as an agent folder (AGENT.md), which saves the same manifest. It is still read until a later release.
@@ -1606,5 +1414,5 @@ triage: warning: agent.manifest.json (the three-file format) is deprecated: nylo
 
 ## Next step
 
-- [Agents](../run/agents.md): Publish versions, pin one, and see what a publish would change.
-- [Sandboxes](../run/sandboxes.md): A session's computer, disk and secrets.
+- [Run on this computer](../run/local.md): Run the folder, and answer its approvals.
+- [Skills](skills.md) and [MCP](mcp.md): Give the agent something to work with.

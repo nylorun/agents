@@ -42,7 +42,7 @@ them for the session, by the names the servers give them, disabled tools
 included. The pinned list contains no secrets. `mcp.discovered` reports each
 server's outcome and how many enabled tools it added; a server that answered
 `401` names the credential it needed in `credential`, as a call's
-`error.credential` would. See [Events](../run/events.md). A server that failed or was refused at the first
+`error.credential` would. A server that failed or was refused at the first
 turn is tried again at each later turn's start, never mid-turn; once it
 answers, its tools join the session's from that turn on, and a second
 `mcp.discovered` names it with `rejoined: true`.
@@ -60,7 +60,7 @@ the agent's own tools already has leaves the server tool out. Name the tools
 this way in the agent's instructions.
 
 The server is still called with its own tool name, and the
-[tool policy](../run/tool-policy.md), `tool.completed` and
+tool policy, `tool.completed` and
 `session.toolCalls()` name the tool by `server` and its own name (`tool`). A
 message's `removeTools` takes `<server>__<tool>`, or the server's name for all
 its tools.
@@ -73,12 +73,11 @@ agent's own server may not be named `nylorun` (`server_reserved`). See
 
 ## Credentials
 
-A server's credential is a secret of the [session](../run/sandboxes.md#secrets)
+A server's credential is a secret of the session
 that calls it: a `bearer` or `headers` secret bound to the server's URL,
 sent with every request to it. A server with no matching secret is called
 without one. Nylorun does not sign in to MCP servers with OAuth: add the
-server's key, or reach it through a gateway. See
-[Secrets and credentials](../run/credentials.md).
+server's key, or reach it through a gateway.
 
 To make the credential part of the agent, name its slot as `${NAME}` in a
 header of an [agent folder's](agent-manifests.md#credentials) `mcp.json`:
@@ -121,49 +120,9 @@ refuse a gap (`422 manifest_inconsistent` from the publish). The builder's
 `.mcp()` takes no `credential`, so a server declared in TypeScript matches the
 session's secrets by URL alone.
 
-Write the value into each session that runs the agent, after it opens and before
-the turn that calls the server (the value takes the slot's type and URL):
-
-```sh
-printf %s "$GITHUB_TOKEN" | npx nylorun sessions secrets put ses_01 GITHUB_TOKEN
-```
-
-or `client.secrets.put(session.id, "GITHUB_TOKEN", { value })`. See
-[The loop](agent-manifests.md#the-loop) for the whole sequence.
-
-### Through a gateway
-
-A credential with `via` sends the server's requests to a gateway, such as
-LiteLLM, instead of the server's URL. A gateway that lists each tool under a
-prefix of its own (LiteLLM's `github-create_issue`) needs `toolPrefix` on the
-session's credential: the Runtime takes the prefix off, so tool names
-(`github__create_issue`), the server's `tools` settings and tool policy rules
-name the server's own tools, whether or not a gateway is in between. The
-manifest never names `toolPrefix`; it is written with the session's secret
-(`nylorun sessions secrets put <session> <name> --via <url> --tool-prefix <prefix>`).
-See [Secrets and credentials](../run/credentials.md).
-
-### Preview a server
-
-List a server's tools, and the names the model would see, before you declare
-it:
-
-```sh
-npx nylorun tenant mcp inspect https://api.githubcopilot.com/mcp/ --server github --session ses_01
-```
-
-`--session` sends that session's credential for the URL; without it the
-server is called with none. The Runtime calls no tool.
-
-### Reachability
-
-The gateway must reach the server's URL. Redirects are not followed.
-
-* **Local Tenant.** `localhost` means your machine, and private addresses are
-  allowed.
-* **Server.** Set `NYLORUN_ENDPOINT_PRIVATE=refuse` and
-  `NYLORUN_ENDPOINT_HTTP=refuse` unless your servers live on a private
-  network. See [Identity and access](../self-hosting/identity.md).
+On your computer, put the value in [`.env`](../run/local.md#keys). A server Runtime
+keeps it with the session:
+`client.secrets.put(session.id, "GITHUB_TOKEN", { value })`.
 
 ## Per-tool settings
 
@@ -200,7 +159,7 @@ sent. In an agent folder, these settings are in `AGENT.md`, under
 `mcpServers.<server>`.
 
 Which calls wait for a person is not a server or tool setting: the Tenant's
-[tool policy](../run/tool-policy.md) decides it. A rule names an MCP tool by
+tool policy decides it. A rule names an MCP tool by
 its server and its own name, `{ "server": "github", "tool": "create_issue" }`;
 a rule whose `tool` has `__` in it, such as `github__create_issue`, is refused.
 `approval` on a server or a tool throws (`mcp.approval-removed`), and a publish
@@ -234,7 +193,7 @@ with `engine.toolSearch: true` (an agent plugin's
 [Engine features](agent-manifests.md#engine-features).
 
 The context window is the session model's, or 32,768 tokens when it is
-unknown. See [Models](../run/models.md). These numbers are our harness's
+unknown. These numbers are our harness's
 defaults; a harness built on our engine sets its own with
 `createHarness({ mcpTools })`.
 
@@ -248,7 +207,7 @@ up to 32 KiB a call).
 
 These artifacts count toward the Tenant's artifact limits. An answer over the
 Tenant's Runtime limit `toolAnswerBytes` (8 MiB by default) is not kept: the
-call fails with `mcp.too-large`. See [Files](../run/files.md).
+call fails with `mcp.too-large`.
 
 ## Errors
 
@@ -271,9 +230,8 @@ or a restart inside the Runtime makes it send the call again, up to the
 Tenant's Runtime limit `toolAttempts` (3 sends by default); after that the
 model gets `tool.interrupted`. A server that honors the key acts once. Each
 request of the call also carries a `traceparent` header; see
-[Traces](../run/traces.md). A call the tool policy refuses, or a person
-denies, is `tool.denied` and never sent. See
-[Pauses and control](../run/control.md).
+Traces. A call the tool policy refuses, or a person
+denies, is `tool.denied` and never sent.
 
 A tool's own error result (`isError`) is `mcp.tool`. A call of a tool the
 session did not discover is `tool.unknown`, and of a disabled tool
@@ -298,4 +256,4 @@ All but the last throw `McpError`.
 ## Next step
 
 - [Skills](skills.md): Load an Agent Skills catalog.
-- [Secrets and credentials](../run/credentials.md): Write a key for an MCP server into a session's secrets.
+- [Approvals](../run/local.md#approvals): Hold or refuse a tool call.

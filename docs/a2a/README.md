@@ -21,13 +21,13 @@ const task = await a2a.send({
 // task.status.state: "TASK_STATE_SUBMITTED"; updates arrive at the push URL
 ```
 
-The Runtime serves every [agent](../run/agents.md) over
+The Runtime serves every agent over
 [A2A 1.0](https://a2a-protocol.org/latest/specification/) on the JSON-RPC
 binding, at `/v1/a2a/agents/{name}`: `name` runs the agent's latest version,
 and `name@n` (percent-encoded, `support%402`) version `n`. A context is one
-[session](../run/sessions.md) per caller, agent and `contextId`; a task is one
+session per caller, agent and `contextId`; a task is one
 turn of that session. Each context's session runs on a
-[sandbox](../run/sandboxes.md) of its own.
+sandbox of its own.
 
 Updates reach the caller as signed [push notifications](push.md), once the
 operator sets the Runtime's push secret, and a
@@ -48,7 +48,7 @@ client can call an agent.
 
 A caller sees only its own contexts and tasks: another subject's task answers
 as not found. The operations are on
-[Call an agent over A2A](../reference/runtime-api.md#call-an-agent-over-a2a).
+Call an agent over A2A.
 
 ## Serve A2A from your server
 
@@ -95,7 +95,7 @@ const v2 = features.includes("a2a-profile-v2");
 | [Profile v2](profile/v2.md)                                                                                                                                         | The rules, the extensions, what a v2 agent serves, and what a client gets           |
 | [Push notifications](push.md)                                                                                                                                       | Push configs, delivery, Standard Webhooks signing, and retries                      |
 | [A2A client](client.md)                                                                                                                                             | `createA2aClient()`, reading the extensions, verifying pushes, and the change feed  |
-| [Conformance](conformance.md)                                                                                                                                       | What the Runtime claims for A2A 1.0, its documented choices, and the TCK results    |
+| Conformance                                                                                                                                       | What the Runtime claims for A2A 1.0, its documented choices, and the TCK results    |
 | [`interactions/v1`](interactions/v1.md), [`effects/v1`](effects/v1.md), [`progress/v1`](progress/v1.md), [`telemetry/v1`](telemetry/v1.md), [`files/v1`](files/v1.md) | One page per extension. Its URI, `https://docs.nylorun.com/a2a/<name>/v1`, opens it |
 
 ## Next step

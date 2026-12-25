@@ -34,7 +34,7 @@ its own MCP servers or skills is refused: add them to the folder.
 
 ## The QA tasks
 
-[`tasks/`](tasks) grades the [QA agent](../../examples/agents/qa):
+[`tasks/`](tasks) grades the QA agent:
 
 | Task | The right verdict |
 | --- | --- |

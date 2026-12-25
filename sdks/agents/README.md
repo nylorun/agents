@@ -1,10 +1,11 @@
 # @nylorun/agents
 
-Runtime API client package: definition authoring and a session client. The Tenant's
-settings, models, credential coverage, signing keys and application keys are the Management
-API's, through [`@nylorun/admin`](../admin/README.md). Depends only on `@nylorun/core` among Nylorun
-packages. A developer application's production tree should contain only this
-package and `@nylorun/core` from Nylorun.
+Agents in TypeScript, and the client of a server Runtime: publish agents, open sessions, answer
+approvals. Depends only on `@nylorun/core` among Nylorun packages.
+
+To run an agent on your own computer you need none of this: see
+[Run on this computer](../../docs/run/local.md). The client speaks the Runtime API of a server Runtime
+you were given the URL and an application key of.
 
 ## Application entry: publish your agents
 
@@ -34,10 +35,8 @@ It refuses, before sending anything, an agent with a tool that would run your co
 (`tool({ run })`), or an HTTP tool: serve it from a remote MCP
 server. `tool({ run })` still runs in the local engine (`@nylorun/harness/run`).
 
-`createClient()` finds the Runtime through the two `NYLORUN_*` variables or the Project link
-that `npx nylorun start` writes; with neither, it fails with `connection_missing` and names
-those steps. Action endpoints (`createActionHandler`), and before them `connectAgents` and
-executors, were removed; see [migration notes](../../docs/upgrading/migration.md#action-endpoints-are-removed).
+`createClient()` finds the Runtime through the two `NYLORUN_*` variables or a Project link; with
+neither, it fails with `connection_missing`.
 
 ## Tools from your services
 
@@ -65,8 +64,7 @@ previews and per-tool settings. A
 skill may also call an API from the session's sandbox.
 
 HTTP tools are no longer supported: `http()` is gone, and `agents.publish` (and the Runtime,
-with `400 http_tools_removed`) refuses a manifest with a tool that has `http`
-([migration notes](../../docs/upgrading/migration.md#http-tools-removed)).
+with `400 http_tools_removed`) refuses a manifest with a tool that has `http`.
 A manifest version saved with one still reads, and its sessions' calls of it fail with
 `tool.unavailable`.
 
@@ -89,24 +87,19 @@ Whether a call waits for a person is not the tool's to say: it is the Tenant's
 ## Tool policy
 
 Which MCP tool calls run, wait for a person, or are refused is the
-Tenant's tool policy, set by the operator on the Management API with a
-management key (`PUT /v1/tenant/tool-policy`, `admin.toolPolicy.put()` in
-`@nylorun/admin`). The Runtime applies it to every call of every harness as it
+Tenant's tool policy, set by whoever runs the Runtime. The Runtime applies it to every call of every harness as it
 journals the call, before anything is sent, and its Tool Gate runs only a call
 the journal holds running, so a harness cannot skip it.
 
 <!-- doc-test: tool-policy -->
-<!-- doc-test: typescript -->
-```ts
-import { createAdmin } from "@nylorun/admin";
-
-await createAdmin().toolPolicy.put({
-  rules: [
-    { effect: "ask", server: "billing", tool: "refund_order", reason: "Refunds need a person" },
-    { effect: "deny", server: "billing", tool: "refund_order", when: { amount: { gt: 10_000 } } },
-    { effect: "ask", server: "github", tool: "delete_*" },
-  ],
-});
+```json
+{
+  "rules": [
+    { "effect": "ask", "server": "billing", "tool": "refund_order", "reason": "Refunds need a person" },
+    { "effect": "deny", "server": "billing", "tool": "refund_order", "when": { "amount": { "gt": 10000 } } },
+    { "effect": "ask", "server": "github", "tool": "delete_*" }
+  ]
+}
 ```
 
 A rule matches a call when every selector it sets matches: `tool` (the tool's
@@ -126,7 +119,7 @@ harness chooses that name, and a `tool` with `__` in it is refused (`400`).
   `false` fails it to the model as `tool.denied`, unsent (pass
   `{ idempotencyKey }` as a third argument to retry an answer safely). Nothing holds a
   process while it waits, so an approval can wait a day, or a Runtime restart.
-  Studio shows an approval card; AG-UI ends the run with a `tool_approval`
+  AG-UI ends the run with a `tool_approval`
   interrupt.
 - `allow`: it runs.
 
@@ -142,19 +135,13 @@ ask, until it ends.
 1. Explicit `{ url, key }`
 2. Environment — if `NYLORUN_RUNTIME_URL` or `NYLORUN_SERVER_KEY` is set, both
    must be present
-3. Project link — `.nylorun/link.json` + `credentials.json` (the application
-   key), written by `npx nylorun start`, in the nearest directory with
-   `.nylorun/` from `cwd` upwards (never the home directory or above it, whose
-   `.nylorun/` is the Nylorun home). A link from an older nylorun
-   (format 0 to 2), a link without credentials, or a file that does not
-   validate fails with `connection_missing`: run `npx nylorun start` in the
-   project again. The Project files are read by `@nylorun/core/project`, as
-   `@nylorun/admin` and `nylorun` read them.
+3. Project link: `.nylorun/link.json` + `credentials.json` (the application key), in the nearest
+   directory with `.nylorun/` from `cwd` upwards, never the home directory or above it. A file that
+   does not validate fails with `connection_missing`.
 
 Sources never mix. Partial environment fails with `connection_missing`. A
 Runtime serves one Tenant, so nothing names it: the `tenant` option is gone
-(protocol 5), and `NYLORUN_TENANT`, which picks a local Tenant for `nylorun`,
-is ignored.
+(protocol 5).
 
 ```ts
 import { Agent, createClient } from "@nylorun/agents";
@@ -215,7 +202,7 @@ Each key names a server; its `name` defaults to the key and, when given, must eq
 
 Set a server's tools one by one with `tools`, keyed by the server's own tool names, `"*"` for the rest: `{ "*": { enabled: false }, search_issues: { enabled: true }, create_issue: { enabled: true } }` is an allowlist (whether a call waits for a person is the [tool policy](#tool-policy)). When an agent's MCP tools would fill more than a tenth of the model's context window, the Runtime defers them: the model finds them with `tool_search` and runs them with `tool_call`. `deferred: true` or `false`, on a tool or on the server, decides instead.
 
-A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the agent is published), and you write the credential into each session's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.secrets.put`); the session and its subagents use it: [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), which also shows `nylorun tenant mcp inspect` for listing a server's tools first. `admin.coverage({ agent, session })` in `@nylorun/admin` says which credential each server of an agent version would get from a session's vault ([Checking an agent's credentials](../../docs/self-hosting/docker-compose.md#checking-an-agents-credentials)). The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes a record of the session that it reads with `read_result`.
+A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the agent is published), and you write the credential into each session's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.secrets.put`); the session and its subagents use it. The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes a record of the session that it reads with `read_result`.
 
 <a id="agents-workspaces-and-sessions"></a>
 
@@ -255,7 +242,7 @@ await session.input("Summarise the Q3 issues.", { idempotencyKey: crypto.randomU
 
 ### Agent folders: `packFolder`, `checkFolder`, `publishFolder`
 
-An agent is best written as a folder of Markdown and JSON: `AGENT.md` with `name`, `description` and the instructions, and beside it `mcp.json`, `runtime.json`, `skills/` and `files/` as it needs them. `agents/<id>.md` holds a subagent in `agent-folder/4` (each offered to the agent as a tool, drawing on the folder's tools, skills and servers), or `agents/<id>/` in older formats, `flow.json` makes the folder a flow whose stages name those agents by id, and `plugins/<name>/` vendors an Agent Plugin; [the CLI's README](../../cli/nylorun/README.md#agents-apply) shows each. `packFolder(dir)` (Node only) lists every file with its size and SHA-256, skipping `.git`, `node_modules` and what the folder's `.nyloignore` names (gitignore rules, `ignoreMatcher`), and resolves `"extends"` in `runtime.json` (the packed file is the merge, the folder's own keys winning); `checkFolder(folder)` compiles it offline with the Runtime's compiler (`@nylorun/core/folder`) and returns `{ manifest?, diagnostics, compiler }`, each diagnostic with its file, line and column (`diagnosticLine` formats one). `agents.publishFolder(folder, { ifMatch })` and `planFolder` compile it first, refuse one that does not compile (`FolderInvalidError`), upload the files the Runtime lacks and send the folder by hash; the Runtime keeps it as the version's source, which `source(name, version)` and `sourceFile(name, version, path)` read back, and `sourceDiff(name, from, to)` compares two versions' sources: the files added, removed and changed, by hash. `folderOfManifest(manifest)` goes the other way: the folder that compiles back to a published version (what `nylorun export --folder` writes).
+An agent is best written as a folder of Markdown and JSON: `AGENT.md` with `name`, `description` and the instructions, and beside it `mcp.json`, `environment.json`, `skills/`, `agents/` and `plugins/` as it needs them; [Agent folders](../../docs/build/agent-manifests.md) shows each. `packFolder(dir)` (Node only) lists every file with its size and SHA-256, skipping `.git`, `node_modules` and what the folder's `.nyloignore` names (gitignore rules, `ignoreMatcher`), and resolves `"extends"` in `runtime.json` (the packed file is the merge, the folder's own keys winning); `checkFolder(folder)` compiles it offline with the Runtime's compiler (`@nylorun/core/folder`) and returns `{ manifest?, diagnostics, compiler }`, each diagnostic with its file, line and column (`diagnosticLine` formats one). `agents.publishFolder(folder, { ifMatch })` and `planFolder` compile it first, refuse one that does not compile (`FolderInvalidError`), upload the files the Runtime lacks and send the folder by hash; the Runtime keeps it as the version's source, which `source(name, version)` and `sourceFile(name, version, path)` read back, and `sourceDiff(name, from, to)` compares two versions' sources: the files added, removed and changed, by hash. `folderOfManifest(manifest)` goes the other way: the folder that compiles back to a published version.
 
 <!-- doc-test: typescript -->
 ```ts
@@ -269,9 +256,9 @@ await client.agents.publishFolder(await packFolder("agents/triage"), { ifMatch: 
 
 ### Three files: `composeManifest` (deprecated)
 
-The three-file form is deprecated in favour of agent folders: `composeManifest` and `nylorun apply` still read it, and warn, and `npx nylorun migrate folder <dir>` writes the agent folder of a three-file folder, with its skills, offline. A folder's `runtime.json` shares a runtime between agents with `"extends"`.
+The three-file form is deprecated in favour of agent folders: `composeManifest` still reads it, and warns, and `npx nylorun migrate folder <dir>` writes the agent folder of a three-file folder, with its skills, offline. A folder's `runtime.json` shares a runtime between agents with `"extends"`.
 
-A manifest can be authored as three files, so a runtime is shared by many agents and skills stay folders. `composeManifest(dir)` (Node only) reads `<dir>/agent.manifest.json` and the files it names, each path relative to the file that names it, and returns `{ manifest, files, gaps, warnings }`; `agents.publish` takes it is and uploads `files`. `npx nylorun apply <dir>` does the same from the command line.
+A manifest can be authored as three files, so a runtime is shared by many agents and skills stay folders. `composeManifest(dir)` (Node only) reads `<dir>/agent.manifest.json` and the files it names, each path relative to the file that names it, and returns `{ manifest, files, gaps, warnings }`; `agents.publish` takes it is and uploads `files`.
 
 ```jsonc
 // agents/triage/agent.manifest.json
@@ -312,17 +299,17 @@ await client.agents.publish(composed);
 
 ### Sandboxes
 
-<a id="agents"></a>With a sandbox (kind `pod`), the model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` on the session's persistent `/workspace`. These tools run in the Runtime, not in your process. Every sandbox is a pod on Kubernetes: it runs `image` with its own volume (`storage`) once the Tenant has sandbox pods (`nylorun local sandbox enable`). Kind `none` has a vault and no sandbox, for agents that use only remote MCP servers. Kind `virtual`, an emulated shell in the Runtime's harness, was removed: `agents.publish` refuses it, and the Runtime answers `virtual_sandbox_removed`.
+<a id="agents"></a>With a sandbox (kind `pod`), the model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` on the session's persistent `/workspace`. These tools run in the Runtime, not in your process. Every sandbox is a pod on Kubernetes: it runs `image` with its own volume (`storage`). Kind `none` has a vault and no sandbox, for agents that use only remote MCP servers. Kind `virtual`, an emulated shell in the Runtime's harness, was removed: `agents.publish` refuses it, and the Runtime answers `virtual_sandbox_removed`.
 
 A session's sandbox follows the session's agent version; `client.sandboxes.patch(id, { computer })` gives one session its own computer settings. Subagents running at once on one sandbox need the same sandbox settings (kind, image, resources, network, setup, files, harness): one whose version differs while another's turn runs is `409 sandbox_mismatch`, with a `fix`. With no turn running, the sandbox is pointed at the new version and keeps `/workspace`; a changed setup runs again on it. The Runtime checks the runtime section against the Tenant's limits (`GET`/`PUT /v1/tenant/sandbox`: a network ceiling, a resource maximum, the idle timeout; `/v1/tenant/files` and `/v1/tenant/skills` for its `limits`). `lifecycle.idle` stops a pod after that long without a turn (at most the Tenant's). A session with `keep: false` is deleted, with its sandbox, once unused for the Tenant's retention (`lifecycle.deleteAfter`, an operator setting); its sandbox's view says when. Private networks, loopback, the host and cloud metadata endpoints are always blocked.
 
-Secrets are write-only: `client.secrets.put(sessionId, name, secret)` creates or replaces one, and `list`, `get` and `delete` never return a value. For a slot the session's agent version declares (`runtime.secrets`), send only `{ value }` (or `{ headers }`): the type and binding come from the slot. A `bearer` or `headers` slot's value may carry this installation's routing (Host feature `secret-routing`): `via`, where its requests go (a gateway's endpoint, or the real URL of a tool the folder names by a fixed URL), which wins over the slot's `via`, and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's (a folder may name it in the slot, with or without a `via`). The slot's `url` still picks the credential, and `get` and `list` show the `via` and `toolPrefix` in force: `client.secrets.put(session.id, "WEB_KEY", { headers: { "x-litellm-api-key": key }, via: "http://localhost:4100/mcp/web" })`. Typed, an `environment_secret` (`{ value, allowedHosts, inject? }`) shows its name to commands as the sentinel `nylorun_managed`, and egress-gate sets its header on HTTPS requests to `allowedHosts` (pods only); an `environment_variable` (`{ value }`) is a plain variable; `bearer` (`{ url, value, via?, toolPrefix?, identity? }`) and `headers` (`{ url, headers, via?, toolPrefix?, identity? }`) are credentials for the MCP servers at `url`. A second secret for one host, or a second credential for one URL, is `409 credential_conflict` at the write ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)).
+Secrets are write-only: `client.secrets.put(sessionId, name, secret)` creates or replaces one, and `list`, `get` and `delete` never return a value. For a slot the session's agent version declares (`runtime.secrets`), send only `{ value }` (or `{ headers }`): the type and binding come from the slot. A `bearer` or `headers` slot's value may carry this installation's routing (Host feature `secret-routing`): `via`, where its requests go (a gateway's endpoint, or the real URL of a tool the folder names by a fixed URL), which wins over the slot's `via`, and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's (a folder may name it in the slot, with or without a `via`). The slot's `url` still picks the credential, and `get` and `list` show the `via` and `toolPrefix` in force: `client.secrets.put(session.id, "WEB_KEY", { headers: { "x-litellm-api-key": key }, via: "http://localhost:4100/mcp/web" })`. Typed, an `environment_secret` (`{ value, allowedHosts, inject? }`) shows its name to commands as the sentinel `nylorun_managed`, and egress-gate sets its header on HTTPS requests to `allowedHosts` (pods only); an `environment_variable` (`{ value }`) is a plain variable; `bearer` (`{ url, value, via?, toolPrefix?, identity? }`) and `headers` (`{ url, headers, via?, toolPrefix?, identity? }`) are credentials for the MCP servers at `url`. A second secret for one host, or a second credential for one URL, is `409 credential_conflict` at the write.
 
-A session and its subagents share its `/workspace`; another session never sees it. Stop, reset, snapshot and restore wait until no turn runs (`409 sandbox_busy`). A sandbox's view (`client.sandboxes.get(sessionId)`) says what it runs (`kind`, and the version it was last pointed at), its `keep`, its `state` (`working`, `sleeping`, `input_required`, `failing` or `paused`, `AGENT_STATES`) with the sessions behind it (`attention`), the sessions running on it (`sessions`), its disk and its compute (`compute.state`). `client.sandboxes` takes a session id: `get`, `patch(id, { computer })`, `events(id, { types, since, until })` (its lifecycle, `sandbox.*`, and `sandbox.egress` for every connection it opens, naming the turns that were running), `stop(id)` and `reset(id)`; `session.delete()` deletes the session with its sandbox. `npx nylorun sessions sandbox …` and `sessions secrets …` do the same from the command line. Acting for a person (`app.as(...)`), `sessions:own` reaches the person's own sessions with their sandboxes and secrets, and publishing an agent needs `agents:publish`. The Tenant holds at most `limits.environments` sandboxes (`PUT /v1/tenant/sandbox`, default 100).
+A session and its subagents share its `/workspace`; another session never sees it. Stop, reset, snapshot and restore wait until no turn runs (`409 sandbox_busy`). A sandbox's view (`client.sandboxes.get(sessionId)`) says what it runs (`kind`, and the version it was last pointed at), its `keep`, its `state` (`working`, `sleeping`, `input_required`, `failing` or `paused`, `AGENT_STATES`) with the sessions behind it (`attention`), the sessions running on it (`sessions`), its disk and its compute (`compute.state`). `client.sandboxes` takes a session id: `get`, `patch(id, { computer })`, `events(id, { types, since, until })` (its lifecycle, `sandbox.*`, and `sandbox.egress` for every connection it opens, naming the turns that were running), `stop(id)` and `reset(id)`; `session.delete()` deletes the session with its sandbox. Acting for a person (`app.as(...)`), `sessions:own` reaches the person's own sessions with their sandboxes and secrets, and publishing an agent needs `agents:publish`. The Tenant holds at most `limits.environments` sandboxes (`PUT /v1/tenant/sandbox`, default 100).
 
 Sessions are listed and deleted by agent, status and metadata: `client.listSessions({ agent, status, metadata })`, `client.sessions.page({ ... , limit, cursor })`, `session.delete()` (with its history and its sandbox) and `client.deleteSessions({ metadata })`; `client.patchSession(id, { metadata, keep })` changes one. A session's view (`session.inspect()`) carries `agent` (the name, version and hash it pinned), `sandbox`, `keep` and `metadata`.
 
-A pod's disk can start prepared: the runtime's `files` are copied in (artifact versions, or files by hash), then `setup` runs its commands, once per new disk and before its first turn (a failed command fails the pod, and the next turn start runs the setup again). Between turns, `client.sandboxes.snapshot(sessionId)` keeps a version of the disk, `restore(sessionId, version)` puts one back (a pod on a new volume seeded before its next turn), `createSession({ agent, from: { session: sessionId, version: "latest" } })` starts a new session's disk from it, and `versions(sessionId)` and `deleteVersion(sessionId, n)` manage them ([Sandboxes](../../docs/run/sandboxes.md)):
+A pod's disk can start prepared: the runtime's `files` are copied in (artifact versions, or files by hash), then `setup` runs its commands, once per new disk and before its first turn (a failed command fails the pod, and the next turn start runs the setup again). Between turns, `client.sandboxes.snapshot(sessionId)` keeps a version of the disk, `restore(sessionId, version)` puts one back (a pod on a new volume seeded before its next turn), `createSession({ agent, from: { session: sessionId, version: "latest" } })` starts a new session's disk from it, and `versions(sessionId)` and `deleteVersion(sessionId, n)` manage them (Sandboxes):
 
 ```ts
 const { version } = await client.sandboxes.snapshot("acme-main");
@@ -445,7 +432,7 @@ them into the session's secrets with `client.secrets`. Whatever the browser send
   package itself: the Runtime does the protocol work.
 
 A complete web backend with a test is in
-[examples/src/ag-ui](../../examples/README.md#an-agent-in-your-web-app-ag-ui).
+examples/src/ag-ui.
 
 Limitations: assistant text arrives once per model step (no token streaming);
 no reasoning, state, activity or subagent events, and an agent used as a tool
@@ -706,7 +693,7 @@ not require `artifact-reads`.
 
 ### Folders
 
-A sandbox's [disk versions](../../docs/run/sandboxes.md#disk-versions) are folders
+A sandbox's disk versions are folders
 (kind `folder`). Read one as a tree, one file by path, a diff or a zip:
 
 ```ts
@@ -754,25 +741,20 @@ nothing, and no subject reaches the Management API (`/v1/tenant/*`).
 `agents:publish`, and `workspaces:read` and `workspaces:write` (protocol 19–20) with one naming
 `sessions:own`.
 Credentials live in sessions' vaults: the server writes a person's own keys into
-each of their sessions
-([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)). A subject is 1–200 visible ASCII
+each of their sessions. A subject is 1–200 visible ASCII
 characters (spaces only inside) and `host` is reserved. Your server must drop
 any `Nylorun-*` header its own clients send, and only an application key can act
 for a subject.
 
 The Tenant's signing keys sign capability links and run tokens.
 `app.access.jwks()` reads the public keys (`GET /v1/access/jwks`, no key
-needed). Listing, rotating
-and revoking them is management: `admin.signingKeys.list()`, `.rotate()`
-(`{ force: true }` for incidents) and `.revoke(kid)` in `@nylorun/admin`, or
-`nylorun tenant signing-keys …` from the terminal.
+needed).
 
 ## In the browser
 
 A web page or an app calls the Runtime directly with the JWT your identity
 provider gave the person: list the provider in the Runtime's identity file
-([Trusted issuers](../../docs/self-hosting/docker-compose.md#trusted-issuers)), and the Runtime takes the
-token's subject, scopes and agent grants from it. Nylorun mints no
+and the Runtime takes the token's subject, scopes and agent grants from it. Nylorun mints no
 token and ships no browser client: use your provider's SDK for sign-in and send
 the token as `Authorization: Bearer <token>` with `Nylorun-Protocol`, through a
 reverse proxy that answers CORS (the Runtime sends no CORS headers). An expired
@@ -780,35 +762,5 @@ token answers `401` with `code: "token_expired"`; `GET /v1/me` shows what a toke
 renders to. For a chat UI, give `@ag-ui/client`'s `HttpAgent` a `fetch` that adds
 those headers.
 
-The SDK depends only on core within the Nylorun packages; installing it does not install harness or any AG-UI or A2A package. Use `/define`, `/client`, `/ag-ui` or `/a2a` for focused imports, or the root for convenience. Studio uses `/client`. See [the adopted host contract](../../harness/HOST_CONTRACT.md).
+The SDK depends only on core within the Nylorun packages; installing it does not install harness or any AG-UI or A2A package. Use `/define`, `/client`, `/ag-ui` or `/a2a` for focused imports, or the root for convenience. See [the adopted host contract](../../harness/HOST_CONTRACT.md).
 
-## Embedding Studio (desktop apps)
-
-`@nylorun/agents/studio-embed` is the contract between Studio and an app that
-shows it in an iframe. It exports the message schema
-(`StudioEmbedMessageSchema`, envelope `{ type: "nylorun.studio", protocol, kind }`),
-the login-token and session schemas, `STUDIO_EMBED_PROTOCOLS` and
-`parseFrameAncestors`.
-
-```ts
-import { StudioEmbedMessageSchema } from "@nylorun/agents/studio-embed";
-
-window.addEventListener("message", (event) => {
-  if (event.source !== frame.contentWindow || event.origin !== studioOrigin) return;
-  const message = StudioEmbedMessageSchema.safeParse(event.data);
-  if (!message.success) return;
-  if (message.data.kind === "ready") frame.contentWindow!.postMessage(init, studioOrigin);
-});
-```
-
-The embedder's backend mints the login token with the admin key
-(`mintStudioLoginToken` in `@nylorun/admin`) and the page passes it to Studio in
-`init`. No key reaches the page. Studio's origin allowlist is
-`NYLORUN_STUDIO_FRAME_ANCESTORS`, empty by default: list your app's origins with
-`nylorun start --studio-embed-origin <origin>`. The message `open.session`
-(`{ sessionId }`) asks the embedding app to open that session in its own UI.
-
-`studioRoute(tenant, place)` names the page to open, for `init.route` and `navigate`: a session
-(`{ session }`, `/tenants/<tenant>/sessions/<id>`), an agent (`{ agent }`), or a list
-(`{ page: "sessions" | "agents" | "tenant" | "artifacts" }`). Studio reports each page it shows in
-`route.changed`.

@@ -3,7 +3,6 @@ import { join } from "node:path";
 import {
   root,
   npm,
-  node,
   run,
   writeJson,
   verifyToolchain,
@@ -27,15 +26,10 @@ try {
     throw new Error("Prepare releases on a branch, not main or detached HEAD.");
   const plan = await prepareVersions(root);
   await npm(["install", "--package-lock-only", "--ignore-scripts"]);
-  await npm(["run", "examples:sync"]);
-  await npm(["install", "--package-lock-only", "--ignore-scripts"], {
-    cwd: join(root, "examples"),
-  });
   await mkdir(join(root, ".release"), { recursive: true });
   await writeJson(join(root, ".release/plan.json"), plan);
-  await node("cli/create-agent/scripts/examples.mjs", ["--check"]);
   console.log(
-    "Release prepared. Review versions, changelogs, compatibility, generated files and both lockfiles; commit them in a release PR. Nothing was published.",
+    "Release prepared. Review versions, changelogs and the lockfile; commit them in a release PR. Nothing was published.",
   );
 } catch (error) {
   console.error(error.message);

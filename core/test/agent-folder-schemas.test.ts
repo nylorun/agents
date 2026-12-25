@@ -189,17 +189,10 @@ describe("agent folder JSON Schemas", () => {
     }
   });
 
-  it("validate the example folders", () => {
-    const checked = new Set<string>();
-    for (const name of readdirSync(join(repo, "examples/agents"))) {
-      const dir = join(repo, "examples/agents", name);
-      if (!statSync(join(dir, "AGENT.md"), { throwIfNoEntry: false })?.isFile()) continue;
-      for (const { path, kind, errors } of validateFolder(readTree(dir))) {
-        expect(errors, `examples/agents/${name}/${path}`).toEqual([]);
-        checked.add(kind);
-      }
-    }
-    expect([...checked].sort()).toEqual(["agent-md", "agent-plugin-md", "environment", "mcp"]);
+  it("validate the QA agent's folder", () => {
+    const checked = validateFolder(readTree(join(repo, "integrations/harbor/nylorun_harbor/agent")));
+    for (const { path, errors } of checked) expect(errors, path).toEqual([]);
+    expect(checked.map(({ kind }) => kind)).toContain("agent-md");
   });
 
   it("validate a folder with every key that compiles", () => {

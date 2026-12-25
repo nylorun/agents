@@ -2,7 +2,7 @@ import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { packageName, root, readJson, run, packagePath } from "../lib/repo.mjs";
-import { publicCreatorSmoke } from "./smoke.mjs";
+import { smokeNylorun } from "./smoke.mjs";
 import {
   validatePlan,
   verifyReleaseCommit,
@@ -10,7 +10,6 @@ import {
   releaseNotes,
 } from "./model.mjs";
 import { readArtifacts } from "./artifacts.mjs";
-import { uploadReleaseAssets } from "./assets.mjs";
 import { registry } from "./registry.mjs";
 
 
@@ -57,12 +56,7 @@ try {
       lines.find((line) => line.endsWith("^{}")) ?? lines[0]
     ).split(/\s+/)[0];
     if (target === process.env.RELEASE_SHA) continue;
-    // Image-only packages are not on npm. The workflow's images job already
-    // required their image to exist, and never replaces an existing tag.
-    const published = artifacts[name].image
-      ? true
-      : await registry.lookup(name, version);
-    if (!published)
+    if (!(await registry.lookup(name, version)))
       throw new Error(`Tag ${tag} points to a different commit.`);
     priorVersionTags.add(name);
   }
@@ -79,26 +73,13 @@ try {
     );
     // The smoke installs from a clean cache, through the registry CDN.
     await Promise.all(
-      Object.entries(plan.packages)
-        .filter(([name]) => !artifacts[name].image)
-        .map(([name, version]) => registry.waitForInstall(name, version)),
+      Object.entries(plan.packages).map(([name, version]) =>
+        registry.waitForInstall(name, version),
+      ),
     );
-    // The images job pushed nylorun's pinned images (release:check verified
-    // the pins against the plan); the public creator must run on them.
-    const { runtime, studio } = (
-      await readJson(join(root, "cli/nylorun/package.json"))
-    ).nylorun;
-    // The versions a developer's npx runs: this release's, or the kept ones.
-    const shipped = async (name) =>
-      plan.packages[name] ?? (await readJson(join(root, packagePath(name), "package.json"))).version;
-    await publicCreatorSmoke(
-      {
-        creator: plan.packages["create-agent"],
-        nylorun: await shipped("nylorun"),
-        cli: await shipped("cli"),
-      },
-      { runtime, studio },
-    );
+    // The nylorun a developer's npx runs: this release's, or the kept one.
+    const { version } = await readJson(join(root, packagePath("nylorun"), "package.json"));
+    await smokeNylorun([`nylorun@${version}`]);
     const temporary = await mkdtemp(join(tmpdir(), "nylorun-release-notes-"));
     try {
       for (const [name, version] of Object.entries(plan.packages)) {
@@ -147,21 +128,6 @@ try {
             // Pre-1.0 product versions stay *-beta even on the latest npm channel.
             ...(String(version).includes("-") ? ["--prerelease"] : []),
           ]);
-        }
-        // Whether this run created the release or an earlier run did, it gets what
-        // it lacks: the Runtime's OpenAPI documents, from the tarball npm published.
-        if (!artifacts[name].image) {
-          const attached = await uploadReleaseAssets({
-            name,
-            tag,
-            tarball: artifacts[name].path,
-            directory: temporary,
-          });
-          if (attached.length > 0) {
-            const message = `Attached ${attached.join(", ")} to the ${tag} release`;
-            messages.push(message);
-            console.log(message);
-          }
         }
       }
     } finally {

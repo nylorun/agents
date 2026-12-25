@@ -1,4 +1,0 @@
-{
-  "image": "ghcr.io/nylorun/computer-browser:1",
-  "network": { "access": "open" }
-}

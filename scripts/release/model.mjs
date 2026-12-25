@@ -5,9 +5,8 @@ import applyReleasePlan from "@changesets/apply-release-plan";
 import readChangesets from "@changesets/read";
 import { readConfig } from "@changesets/config";
 import { getPackages } from "@manypkg/get-packages";
-import { root, packages, readJson, writeJson, run, packagePath } from "../lib/repo.mjs";
-import { syncImagePins } from "./pins.mjs";
-import { CREATOR_PINS, planVersions } from "./version-policy.mjs";
+import { root, packages, readJson, writeJson, run, packageDirectory, packageName, packagePath } from "../lib/repo.mjs";
+import { planVersions } from "./version-policy.mjs";
 
 export async function prepareVersions(repo) {
   const workspace = await getPackages(repo);
@@ -30,9 +29,6 @@ export async function prepareVersions(repo) {
       ]),
     ),
   );
-  const compatibility = await readJson(
-    join(repo, "cli/create-agent/compatibility.json"),
-  );
   let legacy;
   try {
     legacy = await readJson(join(repo, ".changeset/pre.json"));
@@ -44,7 +40,7 @@ export async function prepareVersions(repo) {
   const allChangesets = await readChangesets(repo);
   const consumed = new Set(legacy?.changesets ?? []);
   const pending = allChangesets.filter((item) => !consumed.has(item.id));
-  const calculated = planVersions(before, compatibility, pending);
+  const calculated = planVersions(before, pending);
   await applyReleasePlan(
     {
       changesets: calculated.changesets,
@@ -57,21 +53,14 @@ export async function prepareVersions(repo) {
     // Resolve @changesets/cli/changelog from the repo root when needed.
     root,
   );
-  const runtimeManifestPath = join(repo, "runtime/server/package.json");
-  const runtimeManifest = await readJson(runtimeManifestPath);
-  if (runtimeManifest.dependencies?.["@nylorun/harness"]) {
-    runtimeManifest.dependencies["@nylorun/harness"] =
-      calculated.plan.compatibility.harness;
-    await writeJson(runtimeManifestPath, runtimeManifest);
-  }
+  // Every package names the exact @nylorun/* versions it was tested with.
+  const after = { ...before, ...calculated.plan.packages };
   for (const name of packages) {
     const path = join(repo, packagePath(name), "package.json");
     const manifest = await readJson(path);
-    for (const dependency of ["core", "harness", "agents", "runtime"]) {
-      if (manifest.dependencies?.[`@nylorun/${dependency}`])
-        manifest.dependencies[`@nylorun/${dependency}`] =
-          calculated.plan.compatibility[dependency];
-    }
+    for (const dependency of Object.keys(manifest.dependencies ?? {}))
+      if (dependency.startsWith("@nylorun/"))
+        manifest.dependencies[dependency] = after[packageDirectory(dependency)];
     await writeJson(path, manifest);
   }
   // Numbered prerelease state is retired; already-applied changes must not replay.
@@ -80,29 +69,6 @@ export async function prepareVersions(repo) {
       await rm(join(repo, ".changeset", `${item.id}.md`));
     await rm(join(repo, ".changeset/pre.json"));
   }
-  await writeJson(
-    join(repo, "cli/create-agent/compatibility.json"),
-    calculated.plan.compatibility,
-  );
-  // Runtime advertises its package version via RUNTIME_VERSION; CLI refuses mismatched hosts.
-  const runtimeVersion = calculated.plan.packages.runtime;
-  if (runtimeVersion) {
-    const versionPath = join(repo, "runtime/server/src/version.ts");
-    const current = await readFile(versionPath, "utf8");
-    const next = current.replace(
-      /export const RUNTIME_VERSION = "[^"]+";/,
-      `export const RUNTIME_VERSION = "${runtimeVersion}";`,
-    );
-    if (next === current)
-      throw new Error(
-        `Could not update RUNTIME_VERSION to ${runtimeVersion} in runtime/server/src/version.ts`,
-      );
-    await writeFile(versionPath, next);
-  }
-  // Nylorun's image pins (nylorun.runtime, nylorun.studio) equal the
-  // tested Runtime and Studio: the version this plan publishes, or keeps.
-  const pin = (name) => calculated.plan.packages[name] ?? before[name];
-  await syncImagePins(repo, { runtime: pin("runtime"), studio: pin("studio") });
   await validatePlan(calculated.plan, repo);
   for (const [name, version] of Object.entries(calculated.plan.packages))
     await releaseNotes(repo, name, version);
@@ -118,8 +84,6 @@ export async function validatePlan(plan, repo) {
     !Object.keys(plan.packages).length
   )
     throw new Error("Invalid release plan.");
-  if (!plan.packages["create-agent"])
-    throw new Error("Every release must include create-agent.");
   for (const [name, version] of Object.entries(plan.packages)) {
     if (
       !packages.includes(name) ||
@@ -133,27 +97,20 @@ export async function validatePlan(plan, repo) {
     if ((await readJson(join(repo, packagePath(name), "package.json"))).version !== version)
       throw new Error(`Release version differs from ${name}/package.json.`);
   }
-  const actual = await readJson(join(repo, "cli/create-agent/compatibility.json"));
-  for (const name of CREATOR_PINS) {
-    const version = plan.compatibility?.[name];
-    if (
-      !semver.valid(version) ||
-      actual[name] !== version ||
-      (plan.packages[name] && plan.packages[name] !== version)
-    )
-      throw new Error(`Invalid compatibility pin for ${name}.`);
-  }
-  for (const name of packages) {
-    const manifest = await readJson(join(repo, packagePath(name), "package.json"));
-    for (const [dependency, version] of Object.entries(manifest.dependencies ?? {})) {
-      if (dependency.startsWith("@nylorun/") && version !== plan.compatibility[dependency.slice(9)])
-        throw new Error(`${name}'s ${dependency} dependency must match its compatibility pin.`);
-    }
-  }
-  if (Object.keys(plan.compatibility).length !== CREATOR_PINS.length)
-    throw new Error(
-      `Compatibility must contain exactly the creator pins: ${CREATOR_PINS.join(", ")}.`,
-    );
+  const manifests = Object.fromEntries(
+    await Promise.all(
+      packages.map(async (name) => [
+        packageName(name),
+        await readJson(join(repo, packagePath(name), "package.json")),
+      ]),
+    ),
+  );
+  for (const manifest of Object.values(manifests))
+    for (const [dependency, version] of Object.entries(manifest.dependencies ?? {}))
+      if (dependency.startsWith("@nylorun/") && version !== manifests[dependency]?.version)
+        throw new Error(
+          `${manifest.name}'s ${dependency} dependency must be the version in this repository.`,
+        );
 }
 
 export async function releaseNotes(repo, name, version) {
@@ -173,10 +130,7 @@ export async function releaseNotes(repo, name, version) {
 /**
  * Registry boundary: retries may skip only byte-identical completed publications.
  *
- * Publish the engines back to back and wait for them together, then the
- * creator, which is never published before its pins exist. Image-only
- * packages (artifact `image: true`, e.g. a private Studio) are never
- * published to npm; the release workflow pushed their images before this.
+ * The packages go out back to back, then are waited for together.
  *
  * A beta tag the registry client cannot move (an error carrying
  * `distTagCommand`: npm trusted publishing cannot edit tags of published
@@ -189,12 +143,7 @@ export async function publishCandidates(
   registry,
   report = () => {},
 ) {
-  const imageOnly = (name) => artifacts[name]?.image === true;
-  for (const name of packages.filter((name) => plan.packages[name] && imageOnly(name)))
-    report(`${name}@${plan.packages[name]}: image only, not published to npm`);
-  const names = packages.filter(
-    (name) => plan.packages[name] && !imageOnly(name),
-  );
+  const names = packages.filter((name) => plan.packages[name]);
   for (const name of names)
     if (!artifacts[name]?.integrity)
       throw new Error(`Missing verified artifact for ${name}.`);
@@ -203,20 +152,7 @@ export async function publishCandidates(
       registry.checkTag(name, plan.packages[name], plan.channel),
     ),
   );
-  const engines = names.filter((name) => name !== "create-agent");
-  const untagged = await publishWave(engines, plan, artifacts, registry, report);
-  if (names.includes("create-agent")) {
-    for (const engine of CREATOR_PINS) {
-      if (imageOnly(engine)) continue;
-      if (!(await registry.lookup(engine, plan.compatibility[engine])))
-        throw new Error(
-          `Creator pin is unavailable: ${engine}@${plan.compatibility[engine]}`,
-        );
-    }
-    untagged.push(
-      ...(await publishWave(["create-agent"], plan, artifacts, registry, report)),
-    );
-  }
+  const untagged = await publishWave(names, plan, artifacts, registry, report);
   if (untagged.length)
     throw new Error(
       `Published, but the ${plan.channel} tag of ${untagged.length} package(s) could not be moved ` +

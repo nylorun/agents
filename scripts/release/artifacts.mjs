@@ -3,37 +3,22 @@ import { join, basename, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { root, packages, packageName, npm, readJson, writeJson, packagePath } from "../lib/repo.mjs";
 import { validatePlan } from "./model.mjs";
-import { isImageOnly } from "./pins.mjs";
 
 export const integrity = async (path) =>
   `sha512-${createHash("sha512")
     .update(await readFile(path))
     .digest("base64")}`;
-/**
- * The version of `name` a release ships: the one it publishes, else its
- * creator pin, else (a kept package the creator does not pin, e.g. Studio)
- * the checkout's version, which the CLI's image pin was checked against.
- */
-export async function shippedVersion(plan, name, repo = root) {
-  return (
-    plan.packages[name] ??
-    plan.compatibility[name] ??
-    (await readJson(join(repo, packagePath(name), "package.json"))).version
-  );
-}
+/** The version of `name` in the checkout: the one a release publishes, or the one already on npm. */
+const shippedVersion = async (name, repo) =>
+  (await readJson(join(repo, packagePath(name), "package.json"))).version;
 export async function packRelease(directory, plan, repo = root) {
   await validatePlan(plan, repo);
   await rm(directory, { recursive: true, force: true });
   await mkdir(directory, { recursive: true });
   const artifacts = {};
   for (const name of packages) {
-    const version = await shippedVersion(plan, name, repo);
+    const version = await shippedVersion(name, repo);
     const candidate = Boolean(plan.packages[name]);
-    // A private package ships only as its image; there is no tarball.
-    if (await isImageOnly(repo, name)) {
-      artifacts[name] = { image: true, version, candidate };
-      continue;
-    }
     const result = JSON.parse(
       await npm(
         [
@@ -65,17 +50,9 @@ export async function readArtifacts(directory, plan, repo = root) {
   const artifacts = {};
   for (const name of packages) {
     const artifact = saved.artifacts[name];
-    const version = await shippedVersion(plan, name, repo);
+    const version = await shippedVersion(name, repo);
     if (!artifact || artifact.version !== version)
       throw new Error(`Invalid artifact for ${name}.`);
-    // The checkout, not the saved file, decides what skips npm.
-    const imageOnly = await isImageOnly(repo, name);
-    if (Boolean(artifact.image) !== imageOnly)
-      throw new Error(`Invalid artifact for ${name}.`);
-    if (imageOnly) {
-      artifacts[name] = { image: true, version, candidate: artifact.candidate };
-      continue;
-    }
     if (artifact.file !== basename(artifact.file))
       throw new Error(`Invalid artifact for ${name}.`);
     const path = resolve(directory, artifact.file);

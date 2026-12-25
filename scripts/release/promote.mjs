@@ -2,14 +2,13 @@ import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import { root, packages, readJson, packagePath } from "../lib/repo.mjs";
 import { promoteCandidates } from "./model.mjs";
-import { isImageOnly } from "./pins.mjs";
 import { registry } from "./registry.mjs";
 
 const UNRELEASED = "0.0.0";
 
 // Promote to latest: every npm package's version on this main checkout, each
-// already published by a beta release. Image-only packages have no npm tag, and
-// neither has a package that was never released (0.0.0, until the beta release
+// already published by a beta release. A package that was never
+// released has none (0.0.0, until the beta release
 // that consumes its first changeset).
 const messages = [];
 try {
@@ -22,7 +21,6 @@ try {
     );
   const versions = {};
   for (const name of packages) {
-    if (await isImageOnly(root, name)) continue;
     const { version } = await readJson(join(root, packagePath(name), "package.json"));
     if (version !== UNRELEASED) versions[name] = version;
   }

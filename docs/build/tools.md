@@ -29,7 +29,7 @@ export const support = Agent({ id: "support" })
 
 The Runtime discovers the server's tools when the session's first turn
 starts, and calls them through its gateway, after the Tenant's
-[tool policy](../run/tool-policy.md) allows each call. A credential the server
+tool policy allows each call. A credential the server
 needs is a secret of the session (its root session's, for a subagent). See [MCP](mcp.md).
 
 > [!NOTE]
@@ -37,7 +37,7 @@ needs is a secret of the session (its root session's, for a subagent). See [MCP]
 > manifest with an HTTP tool is refused at publish with `400 http_tools_removed`, and an agent folder's
 > `tools/<name>.json` with `http_tool_removed`. Serve the operation from a
 > remote MCP server instead: see [MCP](mcp.md) and
-> [HTTP tools removed](../upgrading/migration.md#http-tools-removed).
+> HTTP tools removed.
 
 ## The Runtime's tools
 
@@ -60,18 +60,17 @@ and [The Runtime's plugins](agent-manifests.md#the-runtimes-plugins).
 
 `memory`, `triggers` and `schedule_wake` (`nylorun-memory`,
 `nylorun-triggers`, `runtime.selfWake`) are not in this release: a publish
-that uses them is refused with `400 builtin_unavailable`. See
-[Agent memory](../run/memory.md) and [Triggers](../run/triggers.md).
+that uses them is refused with `400 builtin_unavailable`.
 
 The sandbox tools reach only the hosts the runtime section's
 `network.allowedHosts` names, within the Tenant's ceiling. A skill's scripts
 run with them, and read the secrets the agent gives the skill. Files the agent
-makes are on [Files](../run/files.md).
+makes are on Files.
 
 A tool name is unique: a turn fails with `agent.build-failed`, naming the
 tool, when one of the agent's subagents takes the name of a tool our harness
 adds in that session. See [Names](agent.md#names). A
-[custom harness](harness.md) offers its own tools.
+custom harness offers its own tools.
 
 ## Agents used as tools
 
@@ -91,17 +90,16 @@ server".
 ## Every call
 
 Each call goes through the Runtime's Tool Gate. The Tenant's
-[tool policy](../run/tool-policy.md) allows, holds for a person (`ask`) or
+tool policy allows, holds for a person (`ask`) or
 refuses each call; which calls wait for a person is never part of the tool,
 and `approval` on a tool or server is refused at publish.
 
 Each call ends in one `tool.completed` event, and a row in
 `session.toolCalls()`, with its `kind` (`mcp`, `sandbox`, `harness` or
 `runtime`), the tool's own name, and for an MCP tool its `server`. A call of a
-skill or of a plugin's part carries `skill` and `plugin`. See
-[Events](../run/events.md).
+skill or of a plugin's part carries `skill` and `plugin`.
 
 ## Next step
 
 - [MCP](mcp.md): Declare remote MCP servers on the agent.
-- [Tool policy](../run/tool-policy.md): Hold or refuse tool calls for every agent.
+- [Approvals](../run/local.md#approvals): Hold or refuse a tool call.

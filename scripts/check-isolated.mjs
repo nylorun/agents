@@ -16,8 +16,8 @@ try {
     packed[name] = join(temporary, result[0].filename);
   }
   for (const [name, deps, forbidden] of [
-    ["sdk", ["core", "agents"], ["harness", "runtime", "nylorun", "cli"]],
-    ["host", ["core", "harness", "runtime"], ["agents", "nylorun", "cli", "studio"]],
+    ["sdk", ["core", "agents"], ["harness", "runtime", "nylorun"]],
+    ["host", ["core", "harness", "runtime"], ["agents", "nylorun"]],
   ]) {
     const cwd = join(temporary, name);
     await mkdir(cwd);
@@ -58,58 +58,11 @@ try {
       assert.equal(typeof toNodeListener, 'function');
     `
         : `
-      // The Host entry needs Postgres (and the rest of the Compose services), so here it
-      // only has to load in isolation and refuse to start without a database.
       import assert from 'node:assert/strict';
-      import { fork } from 'node:child_process';
-      import { randomBytes } from 'node:crypto';
-      import { mkdir, writeFile } from 'node:fs/promises';
-      import { createRequire } from 'node:module';
-      import { join } from 'node:path';
-      import { openTenantRuntime } from '@nylorun/runtime';
-      import openapi from '@nylorun/runtime/openapi.json' with { type: 'json' };
-      import management from '@nylorun/runtime/management-openapi.json' with { type: 'json' };
-      assert.equal(typeof openTenantRuntime, 'function');
-      assert.equal(openapi.openapi, '3.2.0');
-      // Named components: the contracts' schemas reached zod-to-openapi as one Zod.
-      assert.ok(openapi.components.schemas.SessionView);
-      assert.equal(management.info.title, 'Nylorun Management API');
-      const hostRoot = join(process.cwd(), 'host-root');
-      await mkdir(join(hostRoot, 'home'), { recursive: true });
-      await mkdir(join(hostRoot, 'tmp'), { recursive: true });
-      await mkdir(join(hostRoot, 'tenant'), { recursive: true });
-      // host_ + 26 Crockford chars (matches HOST_ID_PATTERN).
-      const hostId = 'host_00000000000000000000000000';
-      await writeFile(join(hostRoot, 'host.json'), JSON.stringify({
-        hostId, host: '127.0.0.1', port: 0,
-      }));
-      await writeFile(join(hostRoot, 'host-credentials.json'), JSON.stringify({
-        adminKey: randomBytes(32).toString('hex'),
-      }));
-      const child = fork(createRequire(import.meta.url).resolve('@nylorun/runtime/server'), [], {
-        env: {
-          PATH: process.env.PATH,
-          LANG: process.env.LANG,
-          TZ: process.env.TZ,
-          HOME: join(hostRoot, 'home'),
-          USERPROFILE: join(hostRoot, 'home'),
-          TMPDIR: join(hostRoot, 'tmp'),
-          NYLORUN_HOME: hostRoot,
-        },
-        stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-      });
-      let stderr = '';
-      child.stderr.on('data', (chunk) => (stderr += chunk));
-      const code = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          child.kill('SIGKILL');
-          reject(new Error('Isolated runtime did not exit'));
-        }, 20000);
-        child.once('error', (error) => { clearTimeout(timer); reject(error); });
-        child.once('exit', (exitCode) => { clearTimeout(timer); resolve(exitCode); });
-      });
-      assert.equal(code, 1, stderr);
-      assert.match(stderr, /NYLORUN_DATABASE_URL is required/);
+      const { McpPool } = await import('@nylorun/runtime/shared/mcp/pool');
+      const { piModel } = await import('@nylorun/runtime/shared/model/pi-model');
+      assert.equal(typeof McpPool, 'function');
+      assert.equal(typeof piModel, 'function');
     `;
     await writeFile(join(cwd, "check.mjs"), source);
     await run(process.execPath, ["check.mjs"], {

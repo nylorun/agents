@@ -13,7 +13,7 @@ npx nylorun@beta run hello "Write a haiku to haiku.txt" --model anthropic/claude
 
 The first run downloads what it needs once: the program that starts virtual machines (about
 110 MB), the event log, and the agent's image. The agent runs on the same harness as on a
-[server Runtime](README.md), so the same folder behaves the same way there.
+server Runtime, so the same folder behaves the same way there.
 
 ## The agent's computer
 
@@ -61,8 +61,9 @@ runs. `tool-policy.json` in the agent's folder says otherwise, tool by tool:
 }
 ```
 
-A rule is written as in a [tool policy](tool-policy.md#rules), and the strictest one that matches a call
-decides: `deny` never runs it, `ask` waits for a person and `allow` runs it. A session keeps the rules
+A rule names calls by `server` and `tool` (the tool's own name, where `*` matches anything), and may
+test their input with `when`, such as `"when": { "amount": { "gt": 100 } }`. The strictest rule that
+matches a call decides: `deny` never runs it, `ask` waits for a person and `allow` runs it. A session keeps the rules
 its folder had when it began.
 
 Under `nylorun serve`, a person answers a waiting call. `nylorun run` has nobody to ask, so it refuses
@@ -120,6 +121,6 @@ interrupted, not run again.
 
 ## What it leaves out
 
-Accounts, key storage, publishing versions, [memory](memory.md), [triggers](triggers.md),
-[programmatic tool calling](../build/programmatic-tools.md), and the A2A, MCP and webhook channels
+Accounts, key storage, publishing versions, memory, triggers,
+programmatic tool calling, and the A2A, MCP and webhook channels
 are a server Runtime's. An agent that needs one is refused with its name.

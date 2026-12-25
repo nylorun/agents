@@ -39,12 +39,6 @@ The operator gives the Runtime a push secret. Without one, the card says
 | `NYLORUN_A2A_PUSH_SECRET`      | A Standard Webhooks secret: `whsec_` and the base64 of at least 24 bytes. It signs every push; receivers verify with it.                                                      |
 | `NYLORUN_A2A_PUSH_ALLOW_HOSTS` | Comma-separated `host:port` entries, or `host:*` for any port, that a push may reach although they are private, loopback, or link-local. See [Allowed hosts](#allowed-hosts). |
 
-`npx nylorun start` passes both from its shell to the Runtime:
-
-```sh
-NYLORUN_A2A_PUSH_SECRET="whsec_$(openssl rand -base64 32)" npx nylorun start
-```
-
 Give each receiver the same secret, and keep it on the receiver's server.
 
 ## Give a push config
@@ -87,7 +81,7 @@ methods, `CreateTaskPushNotificationConfig`, `GetTaskPushNotificationConfig`,
 `ListTaskPushNotificationConfigs`, and `DeleteTaskPushNotificationConfig`, add,
 read, and remove them on a task that exists. A finished task's configs are
 kept for 7 days. Each method is a JSON-RPC request to
-[`POST /v1/a2a/agents/{name}`](../reference/runtime-api.md#call-an-agent-over-a2a).
+`POST /v1/a2a/agents/{name}`.
 With the SDK, pass `push` to `a2a.send()`, or use `a2a.call()` for the config
 methods; see
 [A2A client](client.md#send-a-task).
@@ -185,7 +179,7 @@ The Runtime sends pushes under the same address policy its Tool Gate calls
 remote MCP servers with, with one difference: a push never goes to a private, loopback, or link-local
 address unless that `host:port` is in `NYLORUN_A2A_PUSH_ALLOW_HOSTS`, whatever
 `NYLORUN_ENDPOINT_PRIVATE` says. Plain `http` follows
-`NYLORUN_ENDPOINT_HTTP`; see [Private addresses](../deploy/vm.md#private-addresses).
+`NYLORUN_ENDPOINT_HTTP`; see Private addresses.
 
 ```sh
 NYLORUN_A2A_PUSH_ALLOW_HOSTS=172.17.0.1:18787,receiver.internal:*

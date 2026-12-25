@@ -11,15 +11,7 @@ try {
     "../../../scripts/check-boundaries.mjs"
   );
   checkBoundaries("agents");
-  // Studio's web app imports the embed contract: it loads no Node-only module either.
-  const embedStart = loaded.length;
-  const embed = await import("@nylorun/agents/studio-embed");
-  if (typeof embed.parseFrameAncestors !== "function" || !embed.StudioEmbedMessageSchema)
-    throw new Error("Missing @nylorun/agents/studio-embed exports");
-  const embedNodeOnly = loaded.slice(embedStart).filter((url) => url.startsWith("node:"));
-  if (embedNodeOnly.length)
-    throw new Error(`Studio embed entry loaded Node-only modules: ${embedNodeOnly.join(", ")}`);
-  // So does the Runtime API client: `createClient()` loads the Project link reader only when
+  // The Runtime API client loads no Node-only module: `createClient()` loads the Project link reader only when
   // it resolves a connection.
   const clientStart = loaded.length;
   const client = await import("@nylorun/agents/client");
@@ -90,7 +82,7 @@ try {
   )
     throw new Error("Missing @nylorun/agents/ag-ui exports");
   console.log(
-    "SDK entry point imports; no engine, host or AG-UI modules loaded; the A2A entry loads no protocol package; the Studio embed and client entries load no Node-only module."
+    "SDK entry point imports; no engine, host or AG-UI modules loaded; the A2A entry loads no protocol package; the client entry loads no Node-only module."
   );
 } finally {
   hooks.deregister();
