@@ -24,10 +24,10 @@ const Create = z.strictObject({
 const Message = z.strictObject({ message: text });
 const Answer = z.strictObject({ id: text, approved: z.boolean() });
 
-/** The last text the agent wrote. */
+/** The last answer the agent gave: its text, or as JSON what its output schema asks for. */
 export function answerOf(log: SessionLog): string | undefined {
   const last = log.state.transcript.findLast((entry) => entry.kind === "candidate");
-  const words = last?.candidate.output.filter((part: { type: string }) => part.type === "text").map((part: { text: string }) => part.text);
+  const words = last?.candidate.output.flatMap((part: { type: string; text?: string; value?: unknown }) => (part.type === "text" ? [part.text!] : part.type === "json" ? [JSON.stringify(part.value)] : []));
   return words?.length ? words.join("") : undefined;
 }
 

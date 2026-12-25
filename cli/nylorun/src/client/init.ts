@@ -198,7 +198,7 @@ export async function initCommand(deps: StackDeps, args: readonly string[]): Pro
   for (const note of await setUpProject(projectRootOf(cwd), dir, show)) deps.out(note);
   const at = show(dir);
   deps.out(
-    `Next: nylorun check ${at}, then nylorun apply ${at} to publish it, then nylorun chat ${name}.`,
+    `Next: nylorun run ${at} "<instruction>" to run it on this computer. To publish it: nylorun check ${at}, then nylorun apply ${at}, then nylorun chat ${name}.`,
   );
   return 0;
 }

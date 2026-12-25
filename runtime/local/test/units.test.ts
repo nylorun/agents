@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { agentFolders, loadAgent } from "../src/agent.js";
 import { networkOf } from "../src/computer.js";
+import type { Files } from "../src/files.js";
+import { answerOf } from "../src/http.js";
+import { SessionLog } from "../src/log.js";
 import { fillHeaders } from "../src/mcp.js";
 import { modelOf } from "../src/model.js";
 import { folderOf } from "./fixtures.js";
@@ -48,5 +51,32 @@ describe("keys", () => {
     expect(() => modelOf("openai/gpt-5", {})).toThrow("OPENAI_API_KEY");
     expect(() => modelOf("gpt-5", {})).toThrow("<provider>/<model>");
     expect(modelOf("openai/gpt-5", { OPENAI_API_KEY: "k" })).toMatchObject({ provider: "openai", credential: { key: "k" } });
+  });
+});
+
+describe("a session's record", () => {
+  const candidate = (part: object) => ({ type: "transcript.updated", turnId: "t", update: { keep: 0, length: 1, entries: [{ kind: "candidate", candidate: { output: [part] } }] } });
+
+  it("shows a reader each event once its state holds it", async () => {
+    // The log program can send a record to a reader before it answers the one that saved it.
+    let saved: (records: { seqNum: number; body: string }[]) => void;
+    const records = new Promise<{ seqNum: number; body: string }[]>((resolve) => (saved = resolve));
+    const stream = {
+      append: async () => {
+        saved([{ seqNum: 0, body: JSON.stringify(candidate({ type: "text", text: "Hello." })) }]);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      },
+      readSession: async () => (async function* () { yield* await records; })(),
+    };
+    const log = new SessionLog("s", stream as never, {} as Files);
+    const write = log.append(candidate({ type: "text", text: "Hello." }) as never);
+    for await (const _ of log.follow(0)) expect(answerOf(log)).toBe("Hello.");
+    await write;
+  });
+
+  it("answers what an agent with an output schema returned, as JSON", async () => {
+    const log = new SessionLog("s", { append: async () => undefined } as never, {} as Files);
+    await log.append(candidate({ type: "json", value: { verdict: "pass" } }) as never);
+    expect(answerOf(log)).toBe('{"verdict":"pass"}');
   });
 });

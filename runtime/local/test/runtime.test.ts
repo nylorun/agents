@@ -1,5 +1,5 @@
 /** The local Runtime end to end: the real harness and event log, a scripted model. Needs `NYLORUN_LOG_PROGRAM`. */
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -59,6 +59,14 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     expect(await ended(log)).toMatchObject({ status: "completed" });
     expect(answerOf(log)).toBe("It says hi.");
     expect(readFileSync(join(data, "workspaces", log.id, "note.txt"), "utf8")).toBe("hi");
+  });
+
+  it("works in a folder reached through a link, by its real path", async () => {
+    const { runtime, data } = await open(() => "Done.");
+    const link = join(data, "link");
+    symlinkSync(mkdtempSync(join(tmpdir(), "nylorun-work-")), link);
+    const log = await runtime.create({ folder: folderOf({ "AGENT.md": AGENT }), message: "Work", workspace: join(link, "deep") });
+    expect(log.state.workspace).toBe(join(realpathSync(link), "deep"));
   });
 
   it("goes on with an open turn after it stopped, without running a finished tool again", async () => {

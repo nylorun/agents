@@ -94,7 +94,7 @@ describe("nylorun init and check", () => {
       ],
     });
     expect(deps.lines.at(-1)).toBe(
-      "Next: nylorun check ../agents/hello, then nylorun apply ../agents/hello to publish it, then nylorun chat hello.",
+      'Next: nylorun run ../agents/hello "<instruction>" to run it on this computer. To publish it: nylorun check ../agents/hello, then nylorun apply ../agents/hello, then nylorun chat hello.',
     );
 
     // A second folder beside it changes nothing of the project's.
@@ -102,7 +102,7 @@ describe("nylorun init and check", () => {
     expect(await initCommand(again, ["agents/other"])).toBe(0);
     expect(again.lines).toEqual([
       "Wrote agents/other/AGENT.md.",
-      "Next: nylorun check agents/other, then nylorun apply agents/other to publish it, then nylorun chat other.",
+      'Next: nylorun run agents/other "<instruction>" to run it on this computer. To publish it: nylorun check agents/other, then nylorun apply agents/other, then nylorun chat other.',
     ]);
     expect(JSON.parse(await readFile(join(dir, ".vscode", "settings.json"), "utf8"))).toEqual(settings);
 
