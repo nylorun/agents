@@ -46,11 +46,9 @@ Tenant chooses it, and a subagent runs on its parent's. See
 | `.mcp({ name: server })`                 | Remote MCP servers (`streamable-http` or `sse`), by name.                                                                              | [MCP](mcp.md)                            |
 | `.skills(directory)`                     | An Agent Skills catalog folder.                                                                                                        | [Skills](skills.md)                      |
 | `.plugin(directory)`                     | An Agent Plugin package: its skills and MCP servers.                                                                                   | [Plugins](plugins.md)                    |
-| `.subagents(...agents)`                  | Agents, and flows, the model may call as tools.                                                                                        | [Subagents](subagents.md)                |
+| `.subagents(...agents)`                  | Agents the model may call as tools.                                                                                                   | [Subagents](subagents.md)                |
 | `.output(schema)`                        | A structured answer: Zod, Standard Schema, `defineSchema()` or JSON Schema.                                                            | [Details](#details)                      |
 | `.requires({ sandbox?, secrets? })`      | What the agent needs of its runtime section.                                                                                           | [Requires](#requires)                    |
-| `.pipe()`, `.switch()`, `.parallel()`, `.map()`, `.loop()`, `.input()` | Make the agent a flow, which another agent calls as a tool.                                              | [Flows](flows.md)                        |
-| `.withId(id)`                            | A new stage id for an agent used in a flow.                                                                                            | [Flows](flows.md)                        |
 | `.tools(...tools)`                       | Tools with code of your own (`tool({ run })`). They run only in the local engine: `client.agents.publish` refuses them. See [Tools](tools.md). |                          |
 | `.build()`                               | The assembled agent. See [Details](#details).                                                                                          |                                          |
 
@@ -121,11 +119,7 @@ export const assistant = Agent({ id: "assistant" })
 ```
 
 A subagent needs a `description`: the model reads it to decide when to call
-it. A flow is a subagent too: `Agent({ id, description }).pipe(a, b)` passed to
-`.subagents()`, which the Runtime runs in a session of its own, linked to the
-call. A flow is refused as the agent you publish (`400 manifest_is_flow`).
-Limits and `subagent.*` events are on [Subagents](subagents.md); stages are
-on [Flows](flows.md).
+it. Limits and `subagent.*` events are on [Subagents](subagents.md).
 
 Skills need a sandbox: publish an agent with skills with `runtime: { kind:
 "pod" }`. See [Skills](skills.md).
@@ -243,8 +237,7 @@ returns `{ files, exact, notes }`. See
 * `description` is required when this agent is used as a subagent.
 * `.output(schema)` validates the completed output and types it.
 * `JSON.stringify(agent)` is the agent's loop manifest:
-  `manifestSchemaVersion: 7` for a manifest driven by a model loop, or a
-  workflow manifest (`workflowSchemaVersion: 3`) for one driven by a flow. A
+  `manifestSchemaVersion: 7`. A
   publish turns it into the manifest's `harness` section, and the harness runs
   it in that shape.
 * `session.manifest()` returns `{ sessionId, definition: { name, version },

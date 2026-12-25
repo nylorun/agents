@@ -14,15 +14,9 @@
  *   `instructions/NN-<slug>.md`, zero-padded so path order and natural order agree.
  * - HTTP tools, which are no longer supported, are left out with a note.
  * - Subagents (a tool with `agent`): `agents/<name>/`, an agent folder of the embedded agent
- *   manifest v7 (or a flow, workflow manifest v3), as the compiler reads one.
- * - Flows (`kind: "workflow"`): `AGENT.md` with no body and `inputSchema`
- *   (`input.schema.json`), `flow.json` with v3's node tree naming agents by id and tools by file
- *   name, and one flat `agents/<id>/` namespace at the flow root for every agent of the flow and
- *   of its sub-flows. A sub-flow is an `agents/<id>/` with its own `flow.json` over the same
- *   namespace. A tool stage, and an HTTP verifier (`{ http }`), is written as `{ "tool": "<name>" }`
- *   with a note and no tool file: the folder does not compile until it is an agent stage or a
- *   verifier agent. Schemas are written inline or
- *   beside the agent that uses them: shared schema files are not recovered.
+ *   manifest v7, as the compiler reads one.
+ * - Flows are no longer supported: a manifest driven by one has no folder, and a subagent driven by
+ *   one is left out with a note.
  * - MCP servers: `mcp.json` in Agent Plugins syntax; a server's `credential` is
  *   `Authorization: Bearer ${SLOT}` for a `bearer` slot, `<header>: ${SLOT}` for a `headers` one.
  * - `runtime`: `runtime.json`, without what the folder gives on its own: each trigger that is a
@@ -42,12 +36,12 @@
  * says whether the folder, compiled, gives the same manifest (`hashManifest`): it is checked by
  * compiling it.
  */
+import { FLOW_REMOVED } from "../definition/flow-removed.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { stringify } from "yaml";
 import type { AgentManifest, AgentManifestV8, WorkflowManifest } from "../contracts.js";
 import { DELEGATE_INPUT_SCHEMA } from "../definition/delegate.js";
-import type { WorkflowNode } from "../types/workflow.js";
 import type { HarnessEngine } from "../types/manifest.js";
 import { canonical } from "../utils/canonical.js";
 import { hashManifest } from "../utils/hash.js";
@@ -72,9 +66,7 @@ export interface FolderOfManifest {
 }
 
 const AGENT_FILE = "AGENT.md";
-const FLOW_FILE = "flow.json";
 const OUTPUT_SCHEMA_FILE = "output.schema.json";
-const INPUT_SCHEMA_FILE = "input.schema.json";
 const WORKSPACE = "/workspace";
 const TRIGGER_FILE_KEYS = ["schedule", "timezone", "at", "webhook", "session", "prompt"];
 
@@ -150,17 +142,11 @@ interface Writer {
 
 /**
  * One folder being written: its path prefix (`""` for the root, `agents/<id>/` inside it), and
- * what it is to the folder that holds it: the uploaded folder, a subagent or a stage of a flow.
+ * what it is to the folder that holds it: the uploaded folder or a subagent.
  */
 interface Place {
   readonly prefix: string;
-  readonly role: "root" | "subagent" | "stage";
-}
-
-/** A flow root's one flat `agents/`: the agents written there, each once, by id. */
-interface Namespace {
-  readonly dir: string;
-  readonly members: Map<string, string>;
+  readonly role: "root" | "subagent";
 }
 
 /** What `AGENT.md` names an agent by: its manifest's name (or embedded id), description, metadata. */
@@ -187,19 +173,9 @@ interface AgentFields {
   readonly engine?: HarnessEngine;
 }
 
-/** The harness fields a flow folder writes: a v8 workflow harness's, or an embedded v3's. */
-interface FlowFields {
-  readonly id?: string;
-  readonly inputSchema?: unknown;
-  readonly outputSchema?: unknown;
-  readonly root: WorkflowNode;
-  readonly agents: Readonly<Record<string, AgentManifest | WorkflowManifest>>;
-  readonly plugins?: readonly { name: string }[];
-  readonly loop?: unknown;
-}
-
 /** Writes the agent folder of `manifest`; see the module comment for what it covers. */
 export function folderOfManifest(manifest: AgentManifestV8, options: FolderOfManifestOptions = {}): FolderOfManifest {
+  if (isWorkflow(manifest.harness)) return { files: new Map(), notes: [`${manifest.name} is a flow, and ${FLOW_REMOVED}`], exact: false };
   const writer: Writer = {
     files: new Map(),
     notes: [],
@@ -209,9 +185,8 @@ export function folderOfManifest(manifest: AgentManifestV8, options: FolderOfMan
   };
   const identity: Identity = { name: manifest.name, description: manifest.description, metadata: manifest.metadata };
   const root: Place = { prefix: "", role: "root" };
-  writer.declares = !isWorkflow(manifest.harness) && (manifest.harness as AgentFields).engine !== undefined;
-  if (isWorkflow(manifest.harness)) writeFlow(writer, root, identity, manifest.harness as unknown as FlowFields);
-  else writeAgent(writer, root, identity, manifest.harness as AgentFields);
+  writer.declares = (manifest.harness as AgentFields).engine !== undefined;
+  writeAgent(writer, root, identity, manifest.harness as AgentFields);
   writeRuntime(writer, manifest);
 
   const sorted = new Map([...writer.files].sort(([a], [b]) => compare(a, b)));
@@ -452,6 +427,10 @@ function writeSubagent(writer: Writer, place: Place, tool: Json): void {
   const name = String(tool.name);
   const agent = tool.agent as AgentManifest | WorkflowManifest;
   const note = (text: string) => noteAt(writer, place, text);
+  if (isWorkflow(agent)) {
+    note(`Tool ${name} is left out: it is a flow, and ${FLOW_REMOVED}`);
+    return;
+  }
   if (tool.description !== agent.description)
     note(`Tool ${name} is a subagent, whose description in a folder is its agent's${tool.description === undefined ? "" : `: the tool's own is left out`}.`);
   if (!same(tool.inputSchema, DELEGATE_INPUT_SCHEMA)) note(`Tool ${name} is a subagent, which takes { task } in a folder: its inputSchema is left out.`);
@@ -462,132 +441,19 @@ function writeSubagent(writer: Writer, place: Place, tool: Json): void {
 }
 
 /**
- * An agent embedded in a manifest (a subagent's, or a stage of a flow): v7 as an agent folder,
- * v3 as a flow folder. `id` is its folder's name, which its `AGENT.md` name must be.
+ * An agent embedded in a manifest, a subagent's, as an agent folder. `id` is its folder's name,
+ * which its `AGENT.md` name must be.
  */
-function writeEmbedded(writer: Writer, place: Place, id: string, agent: AgentManifest | WorkflowManifest, namespace?: Namespace): void {
+function writeEmbedded(writer: Writer, place: Place, id: string, agent: AgentManifest): void {
   const note = (text: string) => noteAt(writer, place, text);
   if (agent.id !== id) note(`The embedded agent's id is ${agent.id}, and in a folder it is its folder's name, ${id}.`);
   if (agent.name !== undefined)
     note(`The agent's display name "${agent.name}" is left out: in a folder an agent's name is its id.`);
   const identity: Identity = { name: id, description: agent.description, metadata: agent.metadata };
   // Its `id` is the agent's, not the harness's: `AGENT.md`'s name holds it.
-  if (isWorkflow(agent)) {
-    const { id: _, ...flow } = agent;
-    if (flow.sandbox !== undefined) note("The flow's sandbox is left out: a folder's agents run in the root's runtime.json.");
-    writeFlow(writer, place, identity, flow, namespace);
-    return;
-  }
   const { id: _, ...fields } = agent;
   if (fields.requires !== undefined) note("requires is left out: a folder's agents need what the root's runtime.json gives.");
   writeAgent(writer, place, identity, fields as unknown as AgentFields);
-}
-
-/**
- * A flow folder: `AGENT.md` with no body, `flow.json`, the tools its nodes name, and its agents
- * in the flow root's `agents/` (`namespace`, which a sub-flow shares with the flow root).
- */
-function writeFlow(writer: Writer, place: Place, identity: Identity, harness: FlowFields, namespace?: Namespace): void {
-  const at = place.prefix;
-  const note = (text: string) => noteAt(writer, place, text);
-  const front = identityFront(writer, place, identity);
-  if (harness.id !== undefined) front.harness = harness.id;
-  schemaFile(writer, place, front, "inputSchema", INPUT_SCHEMA_FILE, harness.inputSchema, "harness.inputSchema");
-  schemaFile(writer, place, front, "outputSchema", OUTPUT_SCHEMA_FILE, harness.outputSchema, "harness.outputSchema");
-  if (harness.loop !== undefined) {
-    if (isObject(harness.loop)) front.loop = harness.loop;
-    else note("harness.loop is not a map, which AGENT.md needs: it is left out.");
-  }
-  if (identity.metadata !== undefined) {
-    if (isObject(identity.metadata)) front.metadata = identity.metadata;
-    else note("metadata is not a map, which AGENT.md needs: it is left out.");
-  }
-  if (harness.plugins !== undefined && harness.plugins.length > 0)
-    note(`harness.plugins (${harness.plugins.map((plugin) => plugin.name).join(", ")}) is left out: a flow takes no plugins.`);
-  const names: Namespace = namespace ?? { dir: `${at}agents/`, members: new Map() };
-
-  // A tool stage or an HTTP verifier has no folder form now: its place in flow.json says where
-  // it was, and the note says what to write instead.
-  const taken = new Set<string>();
-  const collect = (node: WorkflowNode): void => {
-    if ("tool" in node) taken.add(node.tool.name);
-    for (const child of childrenOf(node)) collect(child);
-  };
-  collect(harness.root);
-  const verifierName = () => {
-    let name = "verify";
-    for (let index = 2; taken.has(name); index++) name = `verify_${index}`;
-    taken.add(name);
-    return name;
-  };
-
-  const used: string[] = [];
-  const named = (id: string) => {
-    if (!used.includes(id)) used.push(id);
-  };
-  const withId = (node: WorkflowNode, built: Record<string, unknown>) => (node.id === undefined ? built : { id: node.id, ...built });
-  const tree = (node: WorkflowNode): Record<string, unknown> => {
-    if ("agent" in node) {
-      named(node.agent);
-      return withId(node, { agent: node.agent });
-    }
-    if ("tool" in node) {
-      const { name } = node.tool;
-      note(
-        `Tool stage ${name} ${node.tool.http === undefined ? "runs code" : "is an HTTP stage, which is no longer supported"}: flow.json names it, and the folder does not compile until the stage is an agent that calls the tool from a remote MCP server.`,
-      );
-      return withId(node, { tool: name });
-    }
-    if ("chain" in node) return withId(node, { chain: node.chain.map(tree) });
-    if ("switch" in node) {
-      const cases = Object.fromEntries(Object.entries(node.switch.cases).map(([key, item]) => [key, tree(item)]));
-      return withId(node, { switch: { cases, ...(node.switch.default === undefined ? {} : { default: tree(node.switch.default) }) } });
-    }
-    if ("parallel" in node) return withId(node, { parallel: Object.fromEntries(Object.entries(node.parallel).map(([key, item]) => [key, tree(item)])) });
-    if ("map" in node) return withId(node, { map: { each: tree(node.map.each) } });
-    const { verify, max } = node.loop;
-    const run = tree(node.loop.run);
-    let verifier: Record<string, unknown>;
-    if ("agent" in verify) {
-      named(verify.agent);
-      verifier = { agent: verify.agent, ...(verify.id === undefined ? {} : { id: verify.id }) };
-    } else {
-      const name = verifierName();
-      note(`A Loop's HTTP verifier, which is no longer supported, is written as { "tool": "${name}" }: the folder does not compile until it is a verifier agent.`);
-      verifier = { tool: name };
-    }
-    return withId(node, { loop: { run, verify: verifier, max } });
-  };
-  writer.files.set(`${at}${FLOW_FILE}`, json(tree(harness.root)));
-  writer.files.set(`${at}${AGENT_FILE}`, `---\n${frontmatter(front)}---\n`);
-
-  for (const id of Object.keys(harness.agents))
-    if (!used.includes(id)) note(`Agent ${id} is embedded, and no node names it: a folder holds only the agents its flows name, so it is left out.`);
-  for (const id of used) {
-    const agent = harness.agents[id];
-    if (agent === undefined) {
-      note(`A node names agent ${id}, which the flow does not embed: ${names.dir}${id}/ is not written.`);
-      continue;
-    }
-    const known = names.members.get(id);
-    if (known !== undefined) {
-      if (known !== canonical(agent))
-        note(`It embeds an agent ${id} that differs from the one in ${names.dir}${id}/, and a flow root's agents/ holds one agent of an id: the one there is used.`);
-      continue;
-    }
-    names.members.set(id, canonical(agent));
-    writeEmbedded(writer, { prefix: `${names.dir}${id}/`, role: "stage" }, id, agent, names);
-  }
-}
-
-/** The nodes directly inside `node`, with a loop's verifier agent. */
-function childrenOf(node: WorkflowNode): WorkflowNode[] {
-  if ("chain" in node) return [...node.chain];
-  if ("switch" in node) return [...Object.values(node.switch.cases), ...(node.switch.default ? [node.switch.default] : [])];
-  if ("parallel" in node) return Object.values(node.parallel);
-  if ("map" in node) return [node.map.each];
-  if ("loop" in node) return [node.loop.run];
-  return [];
 }
 
 /** `runtime.json`, `triggers/` and `files/`: the uploaded folder's, without what it derives. */

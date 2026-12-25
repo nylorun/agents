@@ -33,7 +33,7 @@ continue after that event.
 | Call                                                     | HTTP                                         | Does                                                                                                                                                        |
 | -------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session.history({ cursor?, agent?, limit? })`           | `GET /v1/sessions/{id}/items`                | A page of events up to now. `agent` keeps the events of one agent the session's agent uses as a tool (its `delegationId` or `path`).                        |
-| `session.observe({ cursor?, follow?, idleTimeoutMs? })`  | `GET /v1/sessions/{id}/events` (SSE)         | Live events from the cursor on. `follow: true` adds the sessions of flows the agent calls.                                                                 |
+| `session.observe({ cursor?, follow?, idleTimeoutMs? })`  | `GET /v1/sessions/{id}/events` (SSE)         | Live events from the cursor on.                                                                 |
 
 The SSE stream names each event's type as `event` and its cursor as `id`, and resumes from
 `?cursor=` or the `Last-Event-ID` header (`?cursor=` wins). It sends a `: keepalive` comment
@@ -60,7 +60,7 @@ it happened. Every lifecycle has a start and an end event.
 | `tool.*`                                                  | A tool call started (`tool.started`) and ended (`tool.completed`), one of each per call.                                                                                                             |
 | `mcp.*`                                                   | A turn readied the agent's MCP servers (`mcp.discovered`).                                                                                                                                           |
 | `subagent.*`                                              | A subagent started or settled. `subagent.started` and `subagent.completed` of a subagent that names its own model carry `model`: `source: "subagent"`, or `source: "inherit"` with the `reason` and the model `requested` when it runs on the agent's. `subagent.completed` also carries `durationMs`, how long the subagent ran. |
-| `flow.*`                                                  | A flow the agent called: its stages (`flow.stage_started`, `flow.stage_completed`, and `flow.stage_session_opened` when an agent stage opens its session), a Loop's iterations and its verifier's verdicts (`flow.loop_started`, `flow.loop_verified`). |
+| `flow.*`                                                  | Written by flows, which are no longer supported: only sessions from before have them. |
 | `plan.updated`                                            | The agent's `update_plan` tool recorded its whole plan: up to 20 steps, each a `label`, a `state`, and an optional `note`. See [Loop settings](../build/agent-manifests.md#loop-settings).           |
 | `session.model_changed`, `engine.diagnostic`              | The session's model changed, or the engine met something the agent's declarations decide. See below.                                                                                                 |
 | `session.agent_changed`                                   | The session moved to another version of its agent at a turn's start (`from`, `to`). See [Move to another version](sessions.md#move-to-another-version). |
@@ -102,7 +102,7 @@ New in protocol 20: `turn.started`, `turn.resumed`, `tool.started` and `interact
 Each event type has a layer in the event catalog, so the envelope does not carry it.
 **`agent`** events are what the agent saw and did: its inputs (`message.user`,
 `interaction.*`), model calls, tool calls, the harness's own work (`context.compacted`,
-`subagent.*`, `plan.updated`), turns, and a flow's stages. **`runtime`** events are what the
+`subagent.*`, `plan.updated`) and turns. **`runtime`** events are what the
 Runtime did to the session: the queue, the model setting, its sandbox
 (`sandbox.attached`, `sandbox.*`), MCP discovery, files, and diagnostics.
 
@@ -201,7 +201,7 @@ const shown = page.items.filter(
 
 A tool call that runs starts with one `tool.started`, when the call is sent (or held for a
 person): its `callId`, `toolName`, `kind`, `server`, `tool`, `skill` and `plugin`, as below, and
-its `effectId`. A tool our harness runs itself, and a flow, write none.
+its `effectId`. A tool our harness runs itself writes none.
 
 Every tool call ends in one `tool.completed`, whether it ran, failed, was refused, or was
 cancelled. It carries the call's `callId`, `toolName` (the name the model called it by), and
@@ -261,7 +261,7 @@ A tool result our harness stores as an artifact raises `file.created` with
 
 | Event                                                  | Payload                                                                                                     |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `sandbox.attached`                                     | `sandboxOf`: the session whose sandbox it runs on, its own or, for a subagent's or a flow's session, the one that opened it. |
+| `sandbox.attached`                                     | `sandboxOf`: the session whose sandbox it runs on, its own or, for a subagent's session, the one that opened it. |
 | `sandbox.starting`, `sandbox.running`, `sandbox.stopped` | `state` (`creating`, `running`, or `stopped`), `backend`, and, when known, `image`, `network`, and `error`. |
 | `sandbox.command_completed`                            | One sandbox tool call: `tool`, `command`, `outcome`, `code`, and `durationMs`.                              |
 | `sandbox.setup_completed`                              | The sandbox's setup ran: see below.                                                                         |
@@ -353,7 +353,7 @@ and `payload`, and `from` reads on from a `seq`. The types:
 | `sandbox.repointed`                                                                      | Its session moved it to another agent version: `from` (`null` for its first), `to`, each `{ name, version }`, and `kept: true` (the disk).                    |
 | `sandbox.egress`                                                                         | One connection its pod opened: `host`, `port`, `outcome` (`allowed` or `refused`), `reason` and `status` for a refusal, `mode` (`tunnel`, or `credential` for a host a secret is bound to), `credentialBound`, `bytesUp`, `bytesDown`, `startedAt`, `durationMs`, and `runningTurns` (`{ sessionId, turnId }`, at most 16). Never a header value, a URL path, or a body. |
 
-A session's subagents and flows run turns on its sandbox at the same time, so a connection
+A session's subagents run turns on its sandbox at the same time, so a connection
 belongs to the sandbox, not to one turn. To see what a turn reached, read `sandbox.egress` with
 `since` and `until` around the turn and match `runningTurns`. See
 [Sandboxes](sandboxes.md#events).

@@ -145,21 +145,6 @@ describe("nylorun migrate folder --to 4", () => {
     expect(await migrateCommand(deps, ["folder", "helper", "--to", "4"])).toBe(0);
   });
 
-  it("moves a stage's server into a flow root's library", async () => {
-    const { deps, dir } = await folder({
-      "AGENT.md": "---\nname: helper\ndescription: Helps.\nformat: agent-folder/3\n---\n",
-      "flow.json": JSON.stringify({ chain: [{ agent: "researcher" }, { agent: "writer" }] }),
-      "agents/researcher/AGENT.md": "---\nname: researcher\ndescription: Researches.\n---\nResearch.\n",
-      "agents/researcher/mcp.json": JSON.stringify({ mcpServers: { wiki: { type: "streamable-http", url: "https://wiki.example.com/mcp" } } }),
-      "agents/writer/AGENT.md": "---\nname: writer\ndescription: Writes.\n---\nWrite.\n",
-    });
-    expect(await migrateCommand(deps, ["folder", "helper", "--to", "4"])).toBe(0);
-    const root = join(dir, "helper");
-    expect(JSON.parse(await readFile(join(root, "mcp.json"), "utf8")).mcpServers).toHaveProperty("wiki");
-    expect(await readFile(join(root, "agents/writer.md"), "utf8")).toContain("mcpServers: {}");
-    expect(await readFile(join(root, "agents/researcher.md"), "utf8")).toContain("mcpServers:\n  wiki: {}");
-  });
-
   it("stops, writing nothing, when the root agent would gain a subagent's skill", async () => {
     const { deps, dir } = await folder({
       "AGENT.md": ROOT,

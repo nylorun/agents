@@ -40,9 +40,9 @@ metadata, who started it, its last activity, and its status. Search it, or
 filter by **Agent**, **Metadata** (one `key=value` entry: how your app groups
 sessions, per user or per project), and **Status** (`?agent=<name>`,
 `?metadata=<key>=<value>`, `?status=`). **Show** lists the sessions that own
-their sandbox (the default), or adds the sessions their subagents and flows
+their sandbox (the default), or adds the sessions their subagents
 opened (`?opened=1`), each marked with the session that opened it. A row's ⋯ has
-**Open**, **New session on a copy of its disk…** (or, for a subagent's or flow's
+**Open**, **New session on a copy of its disk…** (or, for a subagent's
 session, **Open the session that opened it**), and **Copy session id**.
 
 ### New session
@@ -85,7 +85,7 @@ agent** opens Agents. The rest of the picker waits.
 
 A session's page is `/sessions/<id>`. Its header shows the session's id (click
 to copy), its status, and the context the agent sent at its last model call; a
-subagent's or flow's session links to the session that opened it
+subagent's session links to the session that opened it
 (**Opened by**). A button hides the inspector; the browser remembers the
 choice.
 
@@ -110,13 +110,13 @@ exact call; **Deny** fails it to the model as `tool.denied`. See
 
 ### Inspector
 
-The inspector has four tabs, the same for an agent and a flow:
+The inspector has four tabs, the same for every agent:
 
 | Tab        | Shows                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Agent**  | **Version**: the agent version the session pinned, named `name@n`, laid out as a spec or as JSON. **Sandbox**: the session's [sandbox](sandboxes.md), with its own tabs (see [A session's sandbox](#a-sessions-sandbox)). |
 | **Files**  | **Sandbox**: the files of every session on its sandbox. **This session**: the session's own files. A file opens in the artifact inspector.                                                                                                                                                                                                                                                                                      |
-| **Events** | **Log**: history and live events, in three views: **Agent** (what the agent saw and did), **Runtime** (what the Runtime did to the session), and **All**. Filter by agent and type, and export as JSON or CSV. **Trace**: a turn's [trace](traces.md) as a waterfall; a span's **Open event** opens its log row, and an event's **Open trace** opens its turn. A flow adds **Progress** (its stages, live) and **Iterations**, and opens on Progress. See [Events](events.md). |
+| **Events** | **Log**: history and live events, in three views: **Agent** (what the agent saw and did), **Runtime** (what the Runtime did to the session), and **All**. Filter by agent and type, and export as JSON or CSV. **Trace**: a turn's [trace](traces.md) as a waterfall; a span's **Open event** opens its log row, and an event's **Open trace** opens its turn. A session of a flow, from before flows were removed, adds **Progress** and **Iterations**. See [Events](events.md). |
 | **Usage**  | What the session cost: tokens by kind (cached, uncached, cache write, output), one bar per model call, compactions, the calls by turn, and subagents. A call's **View event** opens it in the Events tab. See [Models](models.md).                                                                                                                                                                                                     |
 
 `?inspector=` names the tab and `?view=` its view. Older names still open their
@@ -130,14 +130,14 @@ The agents list (`/agents`) has one row per [agent](agents.md): its name and
 description, its latest version (marked when published from a folder), the
 kind of sandbox its sessions get (`pod` or `none`), how many sessions run it,
 and when it was saved. Search by name or description, and filter by **Kind**,
-**Driven by** (Model loop or Flow), and **Sessions** (In use or None yet).
+**Driven by** (Model loop, or Flow for one saved before flows were removed), and **Sessions** (In use or None yet).
 
 A row opens the agent beside the list (`/agents/<name>?version=<n>`), with a
 **Version** picker, its description, and three views:
 
 | View         | Shows                                                                                                                                                                                                                                  |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Spec**     | The version as a readable spec: its harness section, then its runtime section, one line each. A line opens its part of the manifest as JSON. A flow's stages are drawn first.                                                         |
+| **Spec**     | The version as a readable spec: its harness section, then its runtime section, one line each. A line opens its part of the manifest as JSON.                                                         |
 | **Source**   | The folder the version was published from, read-only, as a tree. Each file is marked when it was added or changed since the version before; removed files come last. A file opens as text, or as its size. A JSON version has no source. |
 | **Sessions** | The sessions on the version shown, or on any version, each with its version, metadata, and status.                                                                                                                                     |
 
@@ -167,12 +167,12 @@ when it was last used, and its ⋯ menu:
 | **Stop compute**                               | For a pod: stop its sandbox.                                                             |
 | **Reset disk…**                                | For a pod: start it again on a new, empty volume.                                        |
 
-A subagent's or flow's session shows the sandbox of the session that opened it. Its
+A subagent's session shows the sandbox of the session that opened it. Its
 tabs each hold one table:
 
 | Tab          | Shows                                                                                                                                                         |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Overview** | What it runs (the version the session opened on, the one its sandbox runs, harness, sandbox, allowed hosts, its own computer settings), what its MCP servers get from its secrets, its disk, the subagents' and flows' sessions on it, and the connections it opened during this session's turns. |
+| **Overview** | What it runs (the version the session opened on, the one its sandbox runs, harness, sandbox, allowed hosts, its own computer settings), what its MCP servers get from its secrets, its disk, the subagents' sessions on it, and the connections it opened during this session's turns. |
 | **Files**    | What its sessions made and were sent, and the input files it copies in.                                                                                       |
 | **Disk**     | Its disk versions, newest first. **Snapshot now** keeps one; a row's **Browse**, **Restore…**, and **Delete…**. Not shown for kind `none`.                   |
 | **Activity** | Its `sandbox.*` events, newest first: its lifecycle and the connections it opened, filtered by type and result.                                              |

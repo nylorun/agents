@@ -15,7 +15,7 @@ import { parseAgentRef } from "@nylorun/core/contracts";
 import type { SessionView } from "@nylorun/core/contracts";
 import type { AgentManifest } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
-import { isWorkflowManifest } from "../core/flow-host.js";
+import { isWorkflowManifest } from "@nylorun/core/define";
 import { turnManifestFor, type TurnManifestRequest } from "../core/turn-manifest.js";
 import { hashManifest } from "@nylorun/core/compatibility";
 import type { Tx } from "../store/types.js";

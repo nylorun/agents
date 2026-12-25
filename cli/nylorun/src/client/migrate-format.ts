@@ -15,11 +15,10 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { AGENT_FOLDER_FILE, checkFolder } from "@nylorun/agents";
-import { SANDBOX_TOOL_NAMES } from "@nylorun/core/define";
+import { FLOW_REMOVED, SANDBOX_TOOL_NAMES, loopManifestOf } from "@nylorun/core/define";
 import { previewTurn, runtimeToolOf } from "@nylorun/core/engine";
 import { folderPluginEdit, folderV3Edit, folderV4Plan } from "@nylorun/core/folder";
 import { hashManifest } from "@nylorun/core/compatibility";
-import { loopManifestOf } from "@nylorun/core/define";
 import type { AgentManifestV8 } from "@nylorun/core/contracts";
 import { CliError } from "../errors.js";
 import type { StackDeps } from "../stack/commands.js";
@@ -127,7 +126,7 @@ async function migrateToV3(deps: StackDeps, dir: string): Promise<number> {
   }
   if (before.compiler !== "agent-folder/2") throw new CliError(`${where} is ${before.compiler}: migrate it to agent-folder/2 first (nylorun migrate folder ${where} --to 2).`, 1);
   const harness = before.manifest.harness;
-  if ("kind" in harness) throw new CliError(`${where} is a flow: migrate each agent folder it holds instead.`, 1);
+  if ("kind" in harness) throw new CliError(`${where} is a flow, and ${FLOW_REMOVED}.`, 1);
   const read = async (path: string) => readFile(join(dir, ...path.split("/")), "utf8");
   const edits = new Map<string, string>();
   const runtimeJson = await read("runtime.json").catch(() => undefined);
@@ -176,13 +175,13 @@ const canonical = (value: unknown): string =>
       : item,
   );
 
-type Embedded = { kind?: string; tools?: { name: string; agent?: Embedded }[]; agents?: Record<string, Embedded>; skills?: Record<string, unknown>; mcpServers?: Record<string, unknown>; engine?: { plugins?: { tools: string[] }[] } };
+type Embedded = { tools?: { name: string; agent?: Embedded }[]; skills?: Record<string, unknown>; mcpServers?: Record<string, unknown>; engine?: { plugins?: { tools: string[] }[] } };
 
 /** What each subagent of a compiled manifest has, by id: as `folderV4Plan` keeps it. */
 function subagentsOf(manifest: AgentManifestV8) {
   const found = new Map<string, { tools: string[]; pluginTools: string[]; skills: string[]; servers: string[] }>();
   const add = (id: string, agent: Embedded) => {
-    if (found.has(id) || agent.kind === "workflow") return;
+    if (found.has(id)) return;
     found.set(id, {
       tools: (agent.tools ?? []).filter((tool) => tool.agent === undefined).map((tool) => tool.name),
       pluginTools: (agent.engine?.plugins ?? []).flatMap((plugin) => plugin.tools),
@@ -190,15 +189,8 @@ function subagentsOf(manifest: AgentManifestV8) {
       servers: Object.keys(agent.mcpServers ?? {}),
     });
   };
-  const walk = (agents: Record<string, Embedded> | undefined) => {
-    for (const [id, agent] of Object.entries(agents ?? {})) {
-      add(id, agent);
-      if (agent.kind === "workflow") walk(agent.agents);
-    }
-  };
   const harness = manifest.harness as Embedded;
-  if (harness.kind === "workflow") walk(harness.agents);
-  else for (const tool of harness.tools ?? []) if (tool.agent) add(tool.name, tool.agent);
+  for (const tool of harness.tools ?? []) if (tool.agent) add(tool.name, tool.agent);
   return found;
 }
 
@@ -291,7 +283,7 @@ async function migrateToPlugin(deps: StackDeps, dir: string): Promise<number> {
     deps.out(`${where} is an agent plugin already: nothing to do.`);
     return 0;
   }
-  if ("kind" in before.manifest.harness) throw new CliError(`${where} is a flow, and a flow is not an agent plugin: it stays ${before.compiler}.`, 1);
+  if ("kind" in before.manifest.harness) throw new CliError(`${where} is a flow, and ${FLOW_REMOVED}.`, 1);
   const format = Number(before.compiler.slice(-1)) as 1 | 2 | 3 | 4;
   if (format < 4 && pack.entries.some((entry) => /^agents\/[^/]+\/./.test(entry.path)))
     throw new CliError(
@@ -376,7 +368,7 @@ export async function migrateFormatCommand(deps: StackDeps, dir: string, to: str
     return 0;
   }
   const harness = before.manifest.harness;
-  if ("kind" in harness) throw new CliError(`${where} is a flow: migrate each agent folder it holds instead.`, 1);
+  if ("kind" in harness) throw new CliError(`${where} is a flow, and ${FLOW_REMOVED}.`, 1);
   const kind = before.manifest.runtime?.kind ?? "none";
   const computer = kind === "pod";
   // The root, then each subagent (`agents/<id>/`), each with the declarations it gets today.

@@ -95,7 +95,7 @@ runs the new version: our harness first summarizes the history before it
 (`context.compacted`, `trigger: "agent_changed"`), so the new version starts from a summary
 rather than the old version's steps, and `session.agent_changed` records the move. Its current
 version clears a move asked before. Its sandbox moves with it, on the same volume: a running pod
-is stopped first and the new version's setup runs. When a subagent's or flow's turn still runs on
+is stopped first and the new version's setup runs. When a subagent's turn still runs on
 the sandbox, or the message asks for a turn manifest the new version doesn't allow, that turn
 keeps the old version (`turn.version_kept`) and a later turn moves. Only the application asks,
 for itself or for a subject; a trusted issuer's token is refused.
@@ -103,9 +103,8 @@ for itself or for a subject; a trusted issuer's token is refused.
 ### Sandbox
 
 Each session gets a [sandbox](sandboxes.md) of its own when it opens: a computer with its
-`/workspace` disk, its disk versions and its vault of secrets. The subagents it calls and the
-flows it runs open sessions of their own on that sandbox; their `sandboxOf` names the session
-that owns it, and a session's own is its id. `client.sandboxes.get(id)` reads it.
+`/workspace` disk, its disk versions and its vault of secrets. The subagents it calls run on
+it too. `client.sandboxes.get(id)` reads it.
 
 ## Metadata and filters
 
@@ -272,7 +271,7 @@ const { deleted, skipped } = await client.deleteSessions({ metadata: { ticket: "
 
 `session.delete()` (`DELETE /v1/sessions/{id}`, Host feature `session-delete`) deletes the
 session and its history: its events and items, turns, queued messages, commands and artifacts,
-the sessions of flows and subagents it opened, and its sandbox with its disk, disk versions and
+the sessions of subagents it opened, and its sandbox with its disk, disk versions and
 secrets (`sandboxDeleted`). The usage ledger keeps its model calls.
 While a turn runs it is refused with `409 session_busy`: cancel the turn first. A session that
 is gone answers `deleted: false`.
@@ -290,7 +289,7 @@ turn runs is left and named in `skipped`. From a terminal, `nylorun sessions rm 
 | `agent_version_not_found`    | `404`  | Open: the agent has no such version.                                                                                                              |
 | `unknown_role`               | `400`  | Open: the version declares no such role.                                                                                                          |
 | `builtin_unavailable`        | `409`  | Open or turn start: the version uses memory, triggers or `selfWake`, which are [not in this release](memory.md). Publish a version without them and open a new session. |
-| `agent_is_flow`              | `409`  | Open: the version is a flow, which runs only as a tool an agent calls.                                                                            |
+| `agent_is_flow`              | `409`  | Open: the version is a flow, and flows are no longer supported.                                                                            |
 | `sandbox_busy`               | `409`  | Turn start: a snapshot or restore is copying the sandbox's disk. Retry after `Retry-After`.                                                       |
 | `sandbox_unavailable`        | `409`  | Turn start: the sandbox was deleted, or it runs a pod and the Runtime has no sandbox pods.                                                        |
 | `sandbox_lost`               | `409`  | Turn start: the sandbox's pod volume or node is gone. Reset the sandbox.                                                                          |

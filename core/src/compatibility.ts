@@ -22,7 +22,7 @@ export { hashManifest } from "./utils/hash.js";
  * stopped computer the session opened before, as the turn starts. Harness API 6, revision 1.
  * Protocol 21: sessions own their sandboxes; workspaces are gone. A session gets its own sandbox
  * (a computer with its `/workspace` disk, disk versions and secrets) when it opens, and the
- * subagents and flows it opens run on it. `/v1/workspaces` answers 404; a session's sandbox is
+ * subagents run on it. `/v1/workspaces` answers 404; a session's sandbox is
  * `/v1/sessions/{id}/sandbox` (read, change its computer, stop, reset, snapshot, restore, disk
  * versions, its lifecycle events) and its secrets `/v1/sessions/{id}/secrets/{name}`. Opening a
  * session takes `keep` and `from` (a disk version of another session's sandbox) instead of
@@ -394,7 +394,7 @@ export const OPTIONAL_HOST_FEATURES = [
   /**
    * The A2A endpoint's `message.metadata.delivery: "steer"`: a session message's steer
    * (`steer`). To a busy context the message waits marked `steer` and the running turn takes
-   * it before its next step, its task then that turn's; to an idle context, a workflow's, or a
+   * it before its next step, its task then that turn's; to an idle context, or a
    * turn past its last step it is an ordinary queued message. The task `SendMessage` answers
    * carries `metadata.delivery`: `steered` or `queued`.
    */
@@ -439,13 +439,10 @@ export const OPTIONAL_HOST_FEATURES = [
    */
   "agent-manifest-v9",
   /**
-   * Flows only as an agent's tool: the Runtime runs a flow (workflow manifest v3) itself, as a
-   * subagent whose body is the flow, in a linked workflow session; no harness runs one. It
-   * refuses a flow as an Agent's own manifest: saving a new version whose harness section is a
-   * flow (`kind: "workflow"`, or a folder with `flow.json` at its root) is `400 manifest_is_flow`;
-   * opening a session on an Agent whose version is one, and a message to such a session, are
-   * `409 agent_is_flow`; and a trigger run on such an Agent is skipped (`agent_is_flow`). Stored
-   * versions stay readable, and a turn already running on such an Agent runs to its end.
+   * Kept for clients that look for it: flows are no longer supported. Saving a version that is a
+   * flow, or has one as a tool, is `400 flows_removed`; opening a session on a stored version that
+   * is one, and a message to such a session, are `409 agent_is_flow`; and an agent's call of one
+   * in a stored version fails to the model with `tool.unavailable`. Stored versions stay readable.
    */
   "flows-as-tools",
   /**

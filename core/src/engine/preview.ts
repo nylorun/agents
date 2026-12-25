@@ -114,12 +114,12 @@ const isV8 = (manifest: AgentManifestV8 | AgentManifest): manifest is AgentManif
 /**
  * What the model of a turn reads (`system`) and may call (`tools`), for `manifest`: an agent
  * manifest v8 (what `nylorun check` compiles a folder to) or the loop manifest (v7) a session
- * pinned. Offline: it reads no Runtime. A flow has no model of its own, and is refused.
+ * pinned. Offline: it reads no Runtime. A flow, in a stored manifest, is refused.
  */
 export function previewTurn(manifest: AgentManifestV8 | AgentManifest, options: PreviewTurnOptions = {}): TurnPreview {
   const v8 = isV8(manifest) ? manifest : undefined;
   const loop = (v8 ? loopManifestOf(v8) : manifest) as AgentManifest;
-  if ((loop as { kind?: unknown }).kind === "workflow") throw new TypeError("previewTurn previews an agent: a flow's turns are its agents'");
+  if ((loop as { kind?: unknown }).kind === "workflow") throw new TypeError("previewTurn previews an agent, and flows are no longer supported");
   const harness = v8 && !("kind" in v8.harness) ? v8.harness : undefined;
   const computer =
     options.sandbox === undefined ? (v8?.runtime !== undefined && v8.runtime.kind !== "none") : options.sandbox !== false;

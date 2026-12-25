@@ -89,14 +89,13 @@ nothing.
   `nylorun-triggers` plugin), or wakes (`runtime.selfWake: true`). They are not in this
   release. `details.fields` names them and `fix` says what to remove; `apply` refuses before
   sending.
-* **`400 http_tools_removed`.** The version has an HTTP tool, a flow's HTTP stage, or a loop's
-  HTTP verifier. Serve the tool from a remote MCP server and declare the server instead. In a
-  folder, `tools/<name>.json`, and a stage or a `verify` that names one, is the compiler error
+* **`400 http_tools_removed`.** The version has an HTTP tool. Serve the tool from a remote MCP server and declare the server instead. In a
+  folder, `tools/<name>.json` is the compiler error
   `http_tool_removed`. See [MCP](build/mcp.md).
 * **`400 virtual_sandbox_removed`.** The runtime section says `"kind": "virtual"`. Use `pod` or
   `none`; `npx nylorun migrate pod` rewrites the JSON files of a project.
-* **`400 manifest_is_flow`.** The agent's own body is a flow. A flow runs only as a tool an agent
-  calls: make it a subagent of an agent. See [Flows](build/flows.md).
+* **`400 flows_removed`.** The version is a flow, or has one as a tool. Flows are no longer
+  supported: see the [migration notes](upgrading/migration.md#flows-removed).
 * **An unresolved `extends`.** The Runtime refuses a folder whose `runtime.json` names `extends`
   (`not_supported`). `nylorun check`, `apply`, and `packFolder()` merge the file it names
   first. See [extends](build/agent-manifests.md#extends).
@@ -148,7 +147,7 @@ Opening a session, or starting a turn, checks its agent version and its sandbox.
 | `sandbox_busy` | `409` | A disk copy (snapshot, restore) runs on the sandbox. Retry when it ends. |
 | `sandbox_lost` | `409` | The sandbox's volume or node is gone. Reset it (`npx nylorun sessions sandbox reset <id>`), or restore a disk version. |
 | `builtin_unavailable` | `409` | The session was opened on a version that uses memory, triggers, or wakes, which are not in this release. Publish a version without them and open a new session. |
-| `agent_is_flow` | `409` | The version is a flow, which runs only as a tool an agent calls. |
+| `agent_is_flow` | `409` | The version is a flow, and flows are no longer supported. |
 | `placement_refused` | `409` | The Tenant's placement keeps the session's harness off the host its version needs. |
 | `harness_mismatch` | `409` | The sandbox runs another harness than the session. Open a new session. |
 | `unknown_role` | `400` | `role` names a role the version does not declare in `harness.roles`. |
@@ -327,7 +326,7 @@ port and open `http://localhost:<port>`.
 | `builtin_unavailable` | `400` at publish, `409` on a session's turn: the version uses memory, triggers, or wakes, which are not in this release. |
 | `internal_error` | `5xx`: the Runtime failed. Check `npx nylorun local logs runtime`. |
 
-Some refusals carry codes outside this list: `http_tools_removed`, `manifest_is_flow`, and
+Some refusals carry codes outside this list: `http_tools_removed`, `flows_removed`, and
 `agent_is_flow`.
 
 ## Next step

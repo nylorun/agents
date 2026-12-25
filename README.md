@@ -109,7 +109,6 @@ export const hello = Agent({ id: "hello" })
 
 Next: [Tools](./docs/build/tools.md) ·
 [MCP](./docs/build/mcp.md) ·
-[Flows](./docs/build/flows.md) ·
 [Serve your users](./docs/build/README.md#serve-your-users)
 
 ## Self-host
@@ -148,7 +147,6 @@ organization on the same Runtime, documented at [docs.nylorun.com](https://docs.
 | Example | Shows |
 | --- | --- |
 | [`examples/agents/triage`](./examples/agents/triage) | An agent written as a folder of Markdown and JSON |
-| [`examples/agents/repo-brief`](./examples/agents/repo-brief) | An agent that calls a flow: switch, map, parallel, loop and remote MCP servers |
 | [`examples/self-host`](./examples/self-host) | Keycloak and oauth2-proxy in front of a Tenant, with an end-to-end smoke |
 | [`examples/harness-minimal`](./examples/harness-minimal) | Your own harness on the Harness API |
 | [`examples/observability`](./examples/observability) | OpenTelemetry metrics and traces from the Runtime |

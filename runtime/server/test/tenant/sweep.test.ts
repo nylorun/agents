@@ -1,19 +1,18 @@
 /**
  * The advance's ownership steps and the Tenant sweep's steps, on a Postgres Tenant schema
- *: the wake outbox, orphaned sessions and linked agents.
+ *: the wake outbox, orphaned sessions and calls of flows.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Wake } from "../../src/execution/types.js";
-import { commandKey, linkedMessageKey } from "../../src/core/flow-host.js";
 import { isOwnershipLost, ownedTx } from "../../src/store/ownership.js";
-import type { OutboxRequest, PendingRequest, SessionStore, Tx } from "../../src/store/types.js";
+import type { OutboxRequest, PendingRequest, SessionStore } from "../../src/store/types.js";
 import { advance } from "../../src/tenant/advance.js";
 import type { TenantContext } from "../../src/tenant/context.js";
 import { createWorkState } from "../../src/tenant/scheduler.js";
 import { hostTuning } from "../../src/tuning.js";
 import {
   deliverOutbox,
-  reconcileLinkedAgents,
+  failPendingFlowCalls,
   sweep,
   wakeOrphanedSessions,
 } from "../../src/tenant/sweep.js";
@@ -103,28 +102,6 @@ function effect(id: string, sessionId: string, turnId: string, status: string) {
     request: { effectId: id, sessionId, turnId, kind: "model" },
     status,
   };
-}
-
-/** A Loop's `agent` effect request for iteration `n` of workflow `wf`, turn `t1`. */
-function agentEffect(effectId: string, n: number) {
-  return {
-    effectId,
-    sessionId: "wf",
-    turnId: "t1",
-    kind: "agent",
-    path: "writer",
-    iterations: String(n),
-    input: { agentId: "writer", input: "go", path: "writer" },
-  } as any;
-}
-
-/** Commit the message an agent effect sends: its idempotency key opens `agentTurnId`. */
-async function commitLinkedMessage(t: Tx, request: any, agentTurnId: string) {
-  const key = linkedMessageKey(request);
-  await t.put("commands", commandKey("agent", key), {
-    command: { type: "message", idempotencyKey: key },
-    response: { status: "accepted", turnId: agentTurnId },
-  });
 }
 
 const eventsOf = async (store: SessionStore, sessionId: string) => {
@@ -470,136 +447,32 @@ describe("on the Postgres store", () => {
     expect(other.wakes).toEqual([{ id: "orphan", wake: { reason: "recover" } }]);
   });
 
-  it("settles a pending agent effect whose linked turn already finished", async () => {
+  it("fails a flow's call an older Runtime left pending, and wakes the turn waiting on it, once", async () => {
     const store = await makeStore();
     const { ctx, wakes } = contextOf(store);
     store.deliverTo(ctx.send);
+    const request = {
+      effectId: "eff",
+      sessionId: "s1",
+      turnId: "t1",
+      kind: "agent",
+      input: { agentId: "brief", input: "go", path: "lead/brief" },
+    };
     await store.tx(async (t) => {
-      await t.put("sessions", "wf", session("wf", { status: "waiting", activeTurnId: "t1" }));
-      await t.put(
-        "sessions",
-        "agent",
-        session("agent", {
-          status: "completed",
-          lastOutput: "done",
-          lastTurnId: "a1",
-        })
-      );
-      await t.put("links", "agent", {
-        workflowSessionId: "wf",
-        path: "writer",
-        effectId: "eff",
-        turnId: "t1",
-      });
-      const request = agentEffect("eff", 1);
-      await t.put("effects", "eff", {
-        request,
-        status: "pending",
-        agentSessionId: "agent",
-      });
-      await commitLinkedMessage(t, request, "a1");
+      await t.put("sessions", "s1", session("s1", { status: "waiting", activeTurnId: "t1" }));
+      await t.put("effects", "eff", { request, status: "pending", agentSessionId: "agent" });
     });
-    await reconcileLinkedAgents(ctx);
+    await failPendingFlowCalls(ctx);
     await store.delivered();
     expect(await store.tx((t) => t.get("effects", "eff"))).toMatchObject({
       status: "completed",
-      outcome: { value: "done" },
+      outcome: { value: { kind: "failed", code: "tool.unavailable" } },
     });
-    expect(await store.tx((t) => t.get("sessions", "wf"))).toMatchObject({
-      status: "runnable",
-    });
-    expect(wakes).toEqual([
-      { id: "wf", wake: { reason: "linked", dedupeKey: "linked:t1:eff" } },
-    ]);
-    await reconcileLinkedAgents(ctx);
+    expect(await store.tx((t) => t.get("sessions", "s1"))).toMatchObject({ status: "runnable" });
+    expect(wakes).toEqual([{ id: "s1", wake: { reason: "recover", dedupeKey: "flow:eff" } }]);
+    await failPendingFlowCalls(ctx);
     await store.delivered();
     expect(wakes).toHaveLength(1);
-  });
-
-  // The tracer's Postgres flake: the sweep ran between the Loop's iteration-2 `agent` effect
-  // commit and its message commit, and settled iteration 2 from iteration 1's turn.
-  it("never settles a Loop's next agent effect from the linked session's earlier turn", async () => {
-    const store = await makeStore();
-    const { ctx, wakes } = contextOf(store);
-    store.deliverTo(ctx.send);
-    const first = agentEffect("eff-1", 1);
-    const second = agentEffect("eff-2", 2);
-    await store.tx(async (t) => {
-      await t.put("sessions", "wf", session("wf", { status: "waiting", activeTurnId: "t1" }));
-      // Iteration 1 ended with draft-v1 and settled its effect.
-      await commitLinkedMessage(t, first, "a1");
-      await t.put(
-        "sessions",
-        "agent",
-        session("agent", {
-          status: "completed",
-          lastOutput: "draft-v1",
-          lastTurnId: "a1",
-        })
-      );
-      await t.put("effects", "eff-1", {
-        request: first,
-        status: "completed",
-        agentSessionId: "agent",
-        outcome: { value: "draft-v1" },
-      });
-      // Iteration 2's effect and link are committed; its message is not yet.
-      await t.put("effects", "eff-2", {
-        request: second,
-        status: "pending",
-        agentSessionId: "agent",
-      });
-      await t.put("links", "agent", {
-        workflowSessionId: "wf",
-        path: "writer",
-        effectId: "eff-2",
-        turnId: "t1",
-      });
-    });
-    await reconcileLinkedAgents(ctx);
-    await store.delivered();
-    expect(await store.tx((t) => t.get("effects", "eff-2"))).toMatchObject({
-      status: "pending",
-    });
-    expect(wakes).toEqual([]);
-
-    // The message commits and opens turn a2: still running, still pending.
-    await store.tx(async (t) => {
-      const agent = await t.lockSession<any>("agent");
-      await t.put("sessions", "agent", {
-        ...agent,
-        status: "runnable",
-        activeTurnId: "a2",
-      });
-      await commitLinkedMessage(t, second, "a2");
-    });
-    await reconcileLinkedAgents(ctx);
-    await store.delivered();
-    expect(await store.tx((t) => t.get("effects", "eff-2"))).toMatchObject({
-      status: "pending",
-    });
-    expect(wakes).toEqual([]);
-
-    // Turn a2 ends (its settle's wake was lost): the sweep settles iteration 2 with draft-v2.
-    await store.tx(async (t) => {
-      const agent = await t.lockSession<any>("agent");
-      await t.put("sessions", "agent", {
-        ...agent,
-        status: "completed",
-        activeTurnId: null,
-        lastTurnId: "a2",
-        lastOutput: "draft-v2",
-      });
-    });
-    await reconcileLinkedAgents(ctx);
-    await store.delivered();
-    expect(await store.tx((t) => t.get("effects", "eff-2"))).toMatchObject({
-      status: "completed",
-      outcome: { value: "draft-v2" },
-    });
-    expect(wakes).toEqual([
-      { id: "wf", wake: { reason: "linked", dedupeKey: "linked:t1:eff-2" } },
-    ]);
   });
 });
 

@@ -34,8 +34,7 @@ needs is a secret of the session (its root session's, for a subagent). See [MCP]
 
 > [!NOTE]
 > HTTP tools are not supported. `http()` is gone from `@nylorun/agents`; a
-> manifest with an HTTP tool, a flow's HTTP stage or a Loop's HTTP verifier is
-> refused at publish with `400 http_tools_removed`, and an agent folder's
+> manifest with an HTTP tool is refused at publish with `400 http_tools_removed`, and an agent folder's
 > `tools/<name>.json` with `http_tool_removed`. Serve the operation from a
 > remote MCP server instead: see [MCP](mcp.md) and
 > [HTTP tools removed](../upgrading/migration.md#http-tools-removed).
@@ -78,9 +77,8 @@ adds in that session. See [Names](agent.md#names). A
 
 A subagent is offered to the model as a tool named after it, with its
 `description` and the input `{ task }`. It runs with a fresh context, in the
-same sandbox, and its answer is the tool's result. A flow is a subagent too:
-the Runtime runs it in a session of its own, linked to the call. See
-[Subagents](subagents.md) and [Flows](flows.md).
+same sandbox, and its answer is the tool's result. See
+[Subagents](subagents.md).
 
 ## Tools with code of your own
 

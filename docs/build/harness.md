@@ -157,7 +157,6 @@ engine adds:
   default), or the turn fails with `limit_exceeded`.
 * A custom harness cannot pause a turn itself. The Tenant's [tool policy](../run/tool-policy.md)
   still holds the MCP calls it makes and pauses the turn for approval without it.
-* It runs no flows: the Runtime runs every flow itself, as a tool an agent calls.
 * It gets no inputs mounted and no skill folders unless it writes them: those are our harness's
   (`turn.start.inputs` lists the session's inputs).
 * Without `features.sandbox` it serves no sandbox files, and the session's sandbox routes

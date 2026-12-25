@@ -133,30 +133,20 @@ describe("nylorun export --folder", () => {
     expect(existsSync(join(dir, "out", "shop", "tools"))).toBe(false);
   });
 
-  it("writes a flow.json and agents/, and refuses a call without --folder", async () => {
+  it("refuses a flow, and a call without --folder", async () => {
     const dir = await temporaryDir();
     const flow = {
       manifestSchemaVersion: 8,
       name: "brief",
-      description: "A flow.",
       harness: {
         kind: "workflow",
-        root: { chain: [{ agent: "a" }, { agent: "b" }] },
-        agents: {
-          a: { manifestSchemaVersion: 7, id: "a", description: "Goes first.", instructions: ["Go."] },
-          b: { manifestSchemaVersion: 7, id: "b", name: "Bee", description: "Goes next.", instructions: ["Go on."] },
-        },
+        root: { agent: "a" },
+        agents: { a: { manifestSchemaVersion: 7, id: "a", instructions: ["Go."] } },
       },
     } as AgentManifestV8;
     const deps = await remote(dir, (_, path) => (path === "/v1/agents/brief" ? json(view(flow)) : undefined));
-    expect(await exportCommand(deps, ["--folder", "brief"])).toBe(0);
-    expect(deps.lines).toEqual(["Wrote 4 files to brief."]);
-    expect(deps.errors).toEqual([
-      `  note: agents/b/: The agent's display name "Bee" is left out: in a folder an agent's name is its id.`,
-      "It compiles to a different manifest: see the notes, then check it with nylorun check brief.",
-    ]);
-    expect(JSON.parse(await readFile(join(dir, "brief", "flow.json"), "utf8"))).toEqual({ chain: [{ agent: "a" }, { agent: "b" }] });
-    expect(await readFile(join(dir, "brief", "agents", "b", "AGENT.md"), "utf8")).toBe("---\nname: b\ndescription: Goes next.\n---\nGo on.\n");
+    await expect(exportCommand(deps, ["--folder", "brief"])).rejects.toThrow(/brief is a flow, and flows are no longer supported/);
+    expect(existsSync(join(dir, "brief"))).toBe(false);
     await expect(exportCommand(deps, ["brief"])).rejects.toMatchObject({ exitCode: 2 });
     await expect(exportCommand(deps, ["--folder", "brief@x"])).rejects.toMatchObject({ exitCode: 2 });
   });

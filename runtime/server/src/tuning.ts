@@ -628,8 +628,6 @@ export const HostTuningSchema = z
         resendDelaysMs: z.array(z.number().int().positive().max(MAX_TIMER_MS)).min(1).optional(),
         /** How much of a failed agent-as-tool's last output its parent sees. */
         partialOutputChars: positiveInt().optional(),
-        /** How much of a value a flow's failure message quotes. */
-        flowValueChars: positiveInt().optional(),
         compaction: enginePart({
           threshold: positiveInt(),
           coldCacheGcMs: nonNegativeInt(),

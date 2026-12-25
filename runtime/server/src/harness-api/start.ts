@@ -29,7 +29,6 @@ import type {
 } from "@nylorun/core/harness-api";
 import { SANDBOX_WORKSPACE, type SandboxManifest } from "@nylorun/core/define";
 import type { DurableCheckpoint } from "@nylorun/harness/run";
-import { isWorkflowManifest } from "../core/flow-host.js";
 import { sandboxWorkspaceOf } from "../sandbox/share.js";
 import { ownedTx } from "../store/ownership.js";
 import type { SandboxPodState, Tx } from "../store/types.js";
@@ -105,14 +104,14 @@ export interface SegmentStart {
   readonly trace?: TraceContext;
   /**
    * The model the turn's calls use (protocol 15), as the segment starts: what `TurnStart.model`
-   * hands an agent's harness. Absent for a flow, and when the Tenant has no model.
+   * hands an agent's harness. Absent when the Tenant has no model.
    */
   readonly model?: ModelDescriptor;
   /** The Agent's memory: its access, instructions and the index the harness pins. */
   readonly memory?: TurnMemory;
   /**
    * The session's inputs (protocol 22): the files given to the session whose sandbox it runs on,
-   * as `turn.start.inputs` lists them. Absent for a flow and when there are none.
+   * as `turn.start.inputs` lists them. Absent when there are none.
    */
   readonly inputs?: readonly TurnInput[];
   /**
@@ -145,14 +144,13 @@ export async function startSegment(
       // The model the segment's calls use, and why: `session.model_changed` when it changed since.
       if (
         options.harness &&
-        !isWorkflowManifest(current.manifest) &&
         (await noteSessionModel(t, current, await sessionModelRecordOf(t, current)))
       )
         await t.put("sessions", id, current);
       // A transcript left on our engine's state by an older Runtime is recorded once; another
       // harness's state is its own.
       const limits = await readRuntimeLimits(t);
-      if (!isWorkflowManifest(current.manifest) && current.checkpoint && harnessOf(current) === HARNESS_ID) {
+      if (current.checkpoint && harnessOf(current) === HARNESS_ID) {
         await adoptStoredTranscript(t, current, limits.recordEntryBytes);
         const cp = current.checkpoint as DurableCheckpoint;
         current.checkpoint = { ...cp, state: current.state };
@@ -168,7 +166,7 @@ export async function startSegment(
         ...(await ctx.vault.environmentVariables(t, current.environmentId)),
       };
       // The owner the provider is asked about: the person whose session owns the sandbox (a
-      // subagent's or a flow's session runs on its root session's sandbox).
+      // subagent's session runs on its root session's sandbox).
       const owner =
         resource?.kind !== "pod" || !ctx.credentialProvider
           ? undefined
@@ -184,14 +182,14 @@ export async function startSegment(
         ...(resource?.kind === "pod" && ctx.pods?.computer ? { computer: true as const } : {}),
       };
       const turnId = current.activeTurnId;
-      if (!isWorkflowManifest(current.manifest) && (await marksInteractions(t, current)))
+      if ((await marksInteractions(t, current)))
         await t.put("sessions", id, current);
       const noted = current.memoryIndex;
-      const memory = isWorkflowManifest(current.manifest) ? undefined : await turnMemoryOf(t, current, limits);
+      const memory = await turnMemoryOf(t, current, limits);
       if (current.memoryIndex !== noted) await t.put("sessions", id, current);
       // A subagent's session reads the inputs of the session whose sandbox it shares.
-      const inputs = isWorkflowManifest(current.manifest) ? [] : await turnInputsOf(t, resource?.sessionId ?? id);
-      if (options.harness && !isWorkflowManifest(current.manifest) && harnessOf(current) === HARNESS_ID)
+      const inputs = await turnInputsOf(t, resource?.sessionId ?? id);
+      if (options.harness && harnessOf(current) === HARNESS_ID)
         subagentChoices = usableChoices(await subagentModelChoicesOf(t, current.manifest));
       return {
         current,
@@ -217,7 +215,7 @@ export async function startSegment(
   );
   // The model an agent's harness decides files by, read outside the session's transaction.
   const model =
-    options.harness && !isWorkflowManifest(opened.current.manifest)
+    options.harness
       ? await currentModelDescriptor(ctx, opened.current.model)
       : undefined;
   const provided = await withSessionVariables(
@@ -234,7 +232,6 @@ export async function startSegment(
   // One history: the engine resumes from the transcript folded from the record.
   const { current } = started;
   const cp = current.checkpoint as DurableCheckpoint | undefined;
-  if (isWorkflowManifest(current.manifest)) return { ...started, transcript: [], cursor: -1 };
   // Another harness's state says nothing about its transcript: fold it every segment.
   if (harnessOf(current) !== HARNESS_ID) {
     const { transcript, cursor } = await foldSession(ctx, current);
@@ -308,9 +305,8 @@ async function withSessionVariables<T extends Pick<SegmentStart, "sandbox">>(
 }
 
 /**
- * The run's `turn.start`: always an agent's (`engine: "agent"`). A workflow session's segment
- * never reaches a harness: the Runtime runs flows itself (`tenant/advance.ts`), and the
- * schema's `engine: "flow"` is never sent.
+ * The run's `turn.start`: always an agent's (`engine: "agent"`); the schema's `engine: "flow"` is
+ * never sent.
  */
 export function buildTurnStart(ctx: TenantContext, segment: SegmentStart): TurnStart {
   const { current } = segment;
@@ -388,7 +384,6 @@ function runtimeServerTurn(segment: Pick<SegmentStart, "memory" | "agent" | "cur
  * `turn.start.loop` state them.
  */
 export async function runtimeServerTurnOf(t: Tx, s: Session): Promise<RuntimeServerTurn> {
-  if (isWorkflowManifest(s.manifest)) return { triggers: false };
   const settings = await memorySettingsOf(t, s);
   const environmentId = sandboxWorkspaceOf(s).environmentId;
   const onAgent = environmentId !== undefined && (await t.environment(environmentId)) !== undefined;

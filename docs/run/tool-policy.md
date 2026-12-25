@@ -167,8 +167,7 @@ as `server / tool` (and "as `<toolName>`", the model's name), why it is held, an
 A call a [subagent](../build/subagents.md) makes is decided like any other: a rule matches it by
 the subagent's id, or by the session's own agent, so a rule for an agent covers the agents it uses
 as tools. `deny` fails it to the subagent's model. `ask` holds it and pauses the parent's turn;
-approve it on the parent's session. A flow an agent calls as a tool runs in a session of its own,
-and a call held there waits on that session.
+approve it on the parent's session.
 
 ## Reference
 

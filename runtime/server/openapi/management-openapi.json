@@ -8069,7 +8069,7 @@
           "Tool policy"
         ],
         "summary": "Set the Tenant's tool policy",
-        "description": "Replaces every rule. The Tool Gate applies them to each MCP tool call of every harness, before it sends the call: the strictest rule that matches decides. `deny` refuses the call (the model gets `tool.denied`), `ask` holds it and pauses the turn until a person answers it with an `approve` command on the session, `allow` runs it. A call no rule matches runs. A rule matches when every selector it sets matches: `tool` (the tool's identity: an MCP tool's own name on its `server`, never the name the model calls it by; `*` matches any run of characters), `server` (an MCP server's name), `kind` (`mcp`; `http` is read and matches no call), `agent` (the agent that calls it: the agent manifest's name, or the id of an agent used as a tool or of a flow's agent, never an Agent's id) and `when` (fields of the call's input by dotted path, each tested with `equals`, `in`, `gt`, `gte`, `lt`, `lte` or `matches`). A `tool` with `__` in it, a model-facing `server__tool` name, is refused (`400`): name an MCP tool by `server` and `tool`. A stored policy with such a rule refuses every call until it is set again. Sandbox tools never cross the gate. An empty list allows every call.",
+        "description": "Replaces every rule. The Tool Gate applies them to each MCP tool call of every harness, before it sends the call: the strictest rule that matches decides. `deny` refuses the call (the model gets `tool.denied`), `ask` holds it and pauses the turn until a person answers it with an `approve` command on the session, `allow` runs it. A call no rule matches runs. A rule matches when every selector it sets matches: `tool` (the tool's identity: an MCP tool's own name on its `server`, never the name the model calls it by; `*` matches any run of characters), `server` (an MCP server's name), `kind` (`mcp`; `http` is read and matches no call), `agent` (the agent that calls it: the agent manifest's name, or the id of an agent used as a tool, never an Agent's id) and `when` (fields of the call's input by dotted path, each tested with `equals`, `in`, `gt`, `gte`, `lt`, `lte` or `matches`). A `tool` with `__` in it, a model-facing `server__tool` name, is refused (`400`): name an MCP tool by `server` and `tool`. A stored policy with such a rule refuses every call until it is set again. Sandbox tools never cross the gate. An empty list allows every call.",
         "security": [
           {
             "managementKey": []
@@ -8181,7 +8181,7 @@
           "Credential coverage"
         ],
         "summary": "Check an agent's credentials in a session",
-        "description": "For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own, its agents used as tools' and a flow's agents'), the credential session `session` would send running it: its secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
+        "description": "For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own and its agents used as tools'), the credential session `session` would send running it: its secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
         "security": [
           {
             "managementKey": []

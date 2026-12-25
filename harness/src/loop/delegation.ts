@@ -1,4 +1,9 @@
-import { HarnessError, isFlowDelegate, isHarnessError } from "@nylorun/core/define";
+import {
+  HarnessError,
+  flowToolRemoved,
+  isFlowDelegate,
+  isHarnessError,
+} from "@nylorun/core/define";
 import type {
   AgentRef,
   Delegate,
@@ -32,12 +37,6 @@ export interface DelegationHost {
     /** The child's own model, when it runs on one (`model` on its manifest); else the parent's. */
     readonly model?: ModelDescriptor;
   };
-  /**
-   * Run a flow agent used as a tool: the host starts it in its own linked session and
-   * returns the settled value (the flow's output, or a `{ kind: "failed" }` value). Only
-   * durable hosts can; local runs have no flow engine.
-   */
-  flow?(delegate: Delegate, ref: AgentRef, task: string): Promise<JsonValue>;
   /**
    * Journal a lifecycle point exactly once. Local runs have nothing to journal. `callId` is
    * the parent model's tool call id, for display only; it is not part of the point's identity.
@@ -143,16 +142,8 @@ export async function runDelegation(
   let status: RunResult<JsonValue>["status"] = "failed";
   try {
     if (isFlowDelegate(delegate)) {
-      if (!host.flow)
-        throw new HarnessError(
-          "execution.invalid-input",
-          `Subagent '${ref.id}' is driven by a flow; a subagent driven by a flow runs on the Runtime when used as a tool`,
-        );
-      outcome = settleFlow(
-        await host.flow(delegate, ref, task),
-        invocation.loop.partialOutputChars,
-      );
-      status = outcome.kind === "completed" ? "completed" : "failed";
+      // Read from a manifest saved before flows were removed: nothing runs.
+      outcome = { kind: "failed", code: "tool.unavailable", message: flowToolRemoved(ref.id) };
     } else {
       const child = host.child(delegate, ref);
       const childModel = child.model ?? options.model;
@@ -274,18 +265,4 @@ function lastText(result: RunResult<JsonValue>, limit: number): string | undefin
     if (text) return text.length > limit ? `${text.slice(0, limit)}…` : text;
   }
   return undefined;
-}
-
-/** A flow's settled value: its output, or the `{ kind: "failed" }` value the host records. */
-function settleFlow(value: JsonValue, partialChars: number): ToolOutcome {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const record = value as Record<string, JsonValue>;
-    if (record.kind === "failed" && typeof record.code === "string")
-      return {
-        kind: "failed",
-        code: "delegation.failed",
-        message: `The agent failed (${record.code}: ${typeof record.message === "string" ? record.message : record.code}).`,
-      };
-  }
-  return settle({ status: "completed", output: value } as RunResult<JsonValue>, partialChars);
 }

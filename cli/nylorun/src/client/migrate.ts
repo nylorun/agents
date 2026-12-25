@@ -1,6 +1,6 @@
 /**
  * `nylorun migrate v8 <agent.json>`: a one-off for protocol 16. It writes the three
- * authoring files `nylorun apply` reads from an agent manifest v7 (or a workflow manifest v3), as
+ * authoring files `nylorun apply` reads from an agent manifest v7, as
  * older releases saved it, and the environment manifest v1 its sessions ran in, if any:
  *
  * - `agent.manifest.json`: the name (the v7 id), description and metadata, naming the two files;
@@ -24,13 +24,11 @@ import { requirementGaps } from "@nylorun/agents";
 import {
   AgentManifestSchema,
   RuntimeManifestFileSchema,
-  WorkflowManifestSchema,
   isAgentManifestName,
   type AgentManifest,
   type RuntimeSection,
-  type WorkflowManifest,
 } from "@nylorun/core/contracts";
-import { harnessSectionOf, httpToolRefusal, sectionGaps } from "@nylorun/core/define";
+import { FLOW_REMOVED, harnessSectionOf, httpToolRefusal, sectionGaps } from "@nylorun/core/define";
 import { CliError } from "../errors.js";
 import { parseStackFlags, type StackDeps } from "../stack/commands.js";
 import { migrateFolderCommand, migrateFolderUsage } from "./convert.js";
@@ -42,7 +40,7 @@ import { readJson, usageError } from "./runtime.js";
 export const migrateUsage = `nylorun migrate v8 <agent.json> [--runtime <environment-manifest.json>] [--name <name>] [--out <dir>]
 
 Writes agent.manifest.json, harness.manifest.json and runtime.manifest.json (in --out, default
-.) from an agent manifest v7 or a workflow manifest v3, as older releases saved it, and the
+.) from an agent manifest v7, as older releases saved it, and the
 environment manifest v1 its sessions ran in. Then publish it with nylorun apply <dir>.
 
   --runtime <file>                    the environment manifest: its fields become the runtime
@@ -65,17 +63,17 @@ function issuesOf(error: { issues: readonly { path: readonly PropertyKey[]; mess
     .join("\n");
 }
 
-/** The loop manifest in `path`: an agent manifest v7 or a workflow manifest v3. */
-async function loopManifest(path: string): Promise<AgentManifest | WorkflowManifest> {
+/** The loop manifest in `path`: an agent manifest v7. */
+async function loopManifest(path: string): Promise<AgentManifest> {
   const { $schema: _, ...raw } = await readJson(path, "The agent manifest");
-  const parsed = raw.kind === "workflow" ? WorkflowManifestSchema.safeParse(raw) : AgentManifestSchema.safeParse(raw);
-  if (!parsed.success) throw usageError(`${path} is not an agent manifest v7 or a workflow manifest v3:\n${issuesOf(parsed.error)}`);
-  return parsed.data as AgentManifest | WorkflowManifest;
+  if (raw.kind === "workflow") throw usageError(`${path} is a flow, and ${FLOW_REMOVED}.`);
+  const parsed = AgentManifestSchema.safeParse(raw);
+  if (!parsed.success) throw usageError(`${path} is not an agent manifest v7:\n${issuesOf(parsed.error)}`);
+  return parsed.data as AgentManifest;
 }
 
 /** Whether a loop manifest, or an agent it embeds or delegates to, carries skills. */
-function hasSkills(loop: AgentManifest | WorkflowManifest): boolean {
-  if ("kind" in loop) return Object.values(loop.agents).some(hasSkills);
+function hasSkills(loop: AgentManifest): boolean {
   if (Object.keys(loop.skills ?? {}).length > 0) return true;
   return (loop.tools ?? []).some((tool) => tool.agent !== undefined && hasSkills(tool.agent as AgentManifest));
 }
@@ -123,7 +121,7 @@ export async function migrateCommand(deps: StackDeps, args: readonly string[]): 
   let harnessId: string | undefined;
   let runtime: RuntimeSection;
   const runtimePath = flags.values.get("--runtime");
-  const requires = "kind" in loop ? undefined : loop.requires;
+  const requires = loop.requires;
   if (runtimePath !== undefined) {
     const environment = await readJson(resolve(cwd, runtimePath), "The environment manifest");
     if (typeof environment.harness === "string") harnessId = environment.harness;
@@ -149,9 +147,9 @@ export async function migrateCommand(deps: StackDeps, args: readonly string[]): 
       harness: "./harness.manifest.json",
       runtime: "./runtime.manifest.json",
     },
-    // A flow's harness section is the flow itself; an agent's keeps `requires` for the composer.
+    // `requires` stays in the file, for the composer.
     "harness.manifest.json": {
-      ...("kind" in harness ? {} : { $schema: SCHEMAS.harness }),
+      $schema: SCHEMAS.harness,
       ...harness,
       ...(requires === undefined ? {} : { requires }),
     },

@@ -88,7 +88,7 @@ console.log(`support v${published.manifest.version}`, published.unchanged);
 ```
 
 `publish()` and `plan()` take an agent manifest document (v8, or v9, an agent
-as an Agent Plugin), what `composeManifest()` read, or a built agent or flow
+as an Agent Plugin), what `composeManifest()` read, or a built agent
 with the runtime section it runs in (`{ agent, runtime?, name?, description?,
 metadata?, harness?, loop? }`). Without `runtime`, the agent's sessions have
 no sandbox (kind `none`). The files the manifest names by hash (skills,
@@ -148,7 +148,7 @@ sessions only. Open one on a version with `agent: "name@n"`. See
 | `previewTurn(options)` | What the model of a turn would read and may call, offline, with our engine's own code. |
 | `ignoreMatcher(text)`, `FOLDER_IGNORE_FILE` | A matcher for gitignore-syntax text, as `packFolder()` reads `.nyloignore`; the file's name. |
 | `AGENT_FOLDER_MEDIA_TYPE` | `application/vnd.nylorun.folder+json`, the content type of a folder sent to `PUT /v1/agents/{name}`. |
-| `harnessSectionOf(manifest)`, `sectionGaps(manifest)` | The harness section `publish()` makes from a built agent's or flow's manifest; the gaps the Runtime refuses between a manifest's two sections. |
+| `harnessSectionOf(manifest)`, `sectionGaps(manifest)` | The harness section `publish()` makes from a built agent's manifest; the gaps the Runtime refuses between a manifest's two sections. |
 | `composeManifest(dir)`, `manifestFolders(dir)` | The deprecated three-file format: reads a folder's `agent.manifest.json` with the files it names into a manifest to publish, and warns; lists the folders `nylorun apply` would read. `nylorun migrate folder <dir>` converts it. |
 | `requirementGaps(requires, runtime)` | Where a runtime section misses what a harness's `requires` asks. |
 | `parseAgentRef(ref)` | Reads `name` or `name@n`. |
@@ -164,7 +164,7 @@ call's cost by token kind: `input`, `cacheRead`, `cacheWrite`, `output`).
 ### Sandboxes and secrets
 
 Each session owns a sandbox: its computer, its `/workspace` disk, the disk's
-versions and a vault of secrets. Subagents and flow steps run on their root
+versions and a vault of secrets. Subagents run on their root
 session's sandbox. Group sessions by `metadata` (a user, a project), and start
 a new session's disk from another's with `from`.
 
@@ -390,7 +390,6 @@ this SDK include `agent_not_found`, `agent_version_not_found`,
 | Class | Thrown when | Fields |
 | --- | --- | --- |
 | `AgentBuildError` | An agent is invalid | `diagnostics` |
-| `WorkflowBuildError` | A flow is invalid | `diagnostics` |
 | `McpError` | An MCP server is invalid, such as a `stdio` server | `code` |
 | `SkillsError` | A skills folder cannot be loaded | `code`, `diagnostics` |
 | `PluginError` | A plugin package cannot be loaded | `code`, `diagnostics` |
@@ -410,4 +409,4 @@ this SDK include `agent_not_found`, `agent_version_not_found`,
 | `@nylorun/agents/a2a` | `createA2aHandler()`, `toNodeListener()`, `createA2aClient()`, `verifyA2aPush()`, `listTurnChanges()`, the readers (`readInteraction()`, `readProgress()`, `readTelemetry()`, `readEffects()`, `readFiles()`, `readDelivery()`, `readExtension()`), `A2A_EXTENSIONS`, `A2aError`, and the A2A 1.0 types |
 | `@nylorun/agents/studio-embed` | The contract between Studio and an app that embeds it, such as `studioRoute()` |
 
-Defining agents and flows is covered in [Build](../build/README.md).
+Defining agents is covered in [Build](../build/README.md).

@@ -14,10 +14,8 @@
  *    commit, runs once. Rows are delivered one by one: a row that fails is retried with
  *    backoff and parked after `sweep.outboxAttempts` (`deliverOutbox`), and no delivery fails
  *    the step.
- * 2. **Linked agents.** Pending workflow `agent` effects whose linked turn already settled
- *    are completed and the workflow is woken. A linked turn's settle does both in its own
- *    transaction; this is the backstop for one that settle left pending, such as an effect
- *    an older Runtime wrote.
+ * 2. **Flow calls.** Flows are no longer supported: a call of one that an older Runtime left
+ *    waiting on its linked session (a pending `agent` effect) fails, and its turn is woken.
  * 3. **Orphaned sessions.** On this process's first pass for the Tenant, then at most every
  *    `sweep.orphanScanMs`: `running` or `runnable` sessions with no owner, or an owner whose lease
  *    expired, are woken with reason `recover`, page by page within `sweep.drainBudgetMs`; a scan
@@ -60,12 +58,10 @@ import { sweepUnusedAgents } from "./agents.js";
 import { drainDeletions } from "./deletions.js";
 import { retryQueuedStarts } from "./commands.js";
 import { sweepPendingSeeds } from "../artifacts/disk.js";
-import {
-  pendingAgentEffects,
-  reconcilePendingAgentEffect,
-} from "../core/flow-host.js";
-import type { PendingRequest, SandboxPodState } from "../store/types.js";
-import type { TenantContext } from "./context.js";
+import { flowCallFailed } from "./effects.js";
+import { resumeTurn } from "./turn-timing.js";
+import type { EffectDoc, PendingRequest, SandboxPodState } from "../store/types.js";
+import type { Session, TenantContext } from "./context.js";
 import { hostTuning } from "../tuning.js";
 import { idleMsOf } from "./agent-versions.js";
 import { readSandboxConfig } from "../sandbox/tenant-config.js";
@@ -116,7 +112,7 @@ export async function sweep(ctx: TenantContext): Promise<void> {
   const retryQueues = pass.queuesAt === undefined || now.getTime() - pass.queuesAt >= hostTuning().sweep.queueRetryMs;
   const steps: Step[] = [
     ["outbox", () => deliverOutbox(ctx, first ? 0 : hostTuning().sweep.outboxGraceMs)],
-    ["linked", () => reconcileLinkedAgents(ctx)],
+    ["flows", () => failPendingFlowCalls(ctx)],
     ...(scanOrphans
       ? [
           [
@@ -321,16 +317,22 @@ async function failed(
   else ctx.config.logger.warn("outbox delivery failed; the sweep tries it again", fields);
 }
 
-/** Settle pending workflow `agent` effects whose linked turn already finished. */
-export async function reconcileLinkedAgents(
-  ctx: Pick<TenantContext, "store">
-): Promise<void> {
-  const { store } = ctx;
-  const effects = await store.tx((t) => pendingAgentEffects(t));
-  for (const effect of effects)
-    await store.tx((t) =>
-      reconcilePendingAgentEffect({ t, effectId: effect.request.effectId })
-    );
+/** Fails the calls of a flow an older Runtime left pending, and wakes the turns waiting on them. */
+export async function failPendingFlowCalls(ctx: Pick<TenantContext, "store">): Promise<void> {
+  const pending = await ctx.store.tx((t) => t.effectsWithStatus<EffectDoc>(["pending", "queued"], { kinds: ["agent"] }));
+  for (const { request } of pending)
+    await ctx.store.tx(async (t) => {
+      const session = await t.lockSession<Session>(request.sessionId);
+      const effect = await t.get<EffectDoc>("effects", request.effectId);
+      if (!session || !effect || effect.status === "completed") return;
+      await t.put("effects", request.effectId, { ...effect, status: "completed", outcome: flowCallFailed(request) });
+      if (session.activeTurnId !== request.turnId) return;
+      resumeTurn(session);
+      session.status = "runnable";
+      session.waits = undefined;
+      await t.put("sessions", session.id, session);
+      await t.wake(session.id, { reason: "recover", dedupeKey: `flow:${request.effectId}` });
+    });
 }
 
 /**

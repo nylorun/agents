@@ -133,7 +133,7 @@ A session calls the Tenant's model unless its agent version or the session itsel
 | `reason`    | On a fallback to the Tenant's model, why the model asked for isn't used: `provider_not_connected`, `not_in_catalog`, or `invalid_model`.                                                                        |
 | `requested` | The model asked for, and `by` whom (`manifest`, `role` or `session`).                                                                                                                                           |
 
-It is `null` for a flow, and while the Tenant has no model. Each change is a
+It is `null` while the Tenant has no model. Each change is a
 [`session.model_changed`](events.md#turn-payloads) event, with the `previous` record. `SessionView.model`
 types it in `@nylorun/agents`.
 
@@ -297,7 +297,7 @@ A `callHeaders` value takes its source from the session that makes the call:
 | `{ from: "session.id" }`            | The session's id.                           |
 | `{ from: "session.owner" }`         | The session's owner, when it is a person.   |
 
-A subagent's or flow step's call reads the session that owns its sandbox, so a whole run sends the
+A subagent's call reads the session that owns its sandbox, so a whole run sends the
 same values. A source with no value sends no header. Settings saved with the older names
 (`agent.label`, `agent.id`) read as `session.metadata` and `session.id`. Both maps are settings, read back by
 `GET /v1/tenant/model`, never secrets: neither may set `authorization` (the `auth` sends it), a

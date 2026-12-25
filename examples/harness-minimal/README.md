@@ -186,7 +186,7 @@ This harness stays small. In this first version:
 - No file tools: it offers no `share_file`, `read_result` or `read_input` (they are our harness's own). A harness reads and writes its run's artifacts over the artifact seam; see [Artifacts](#artifacts).
 - One tool: its own `bash`, with a sandbox. It offers no `read`, `write`, `edit`, `grep` or `glob`, no skill tools, no remote MCP servers (see [MCP tools](#mcp-tools) for how yours would), no HTTP tools and no agents used as tools. A tool it does not run is answered `tool.unknown` to the model.
 - It holds a command's whole output in memory until it has stored or reported it.
-- No approvals or pauses, no flows, and no segment rollover: a turn that starts from an approval, a flow or a `continue` fails with `harness.unsupported`. A turn is at most 16 model steps.
+- No approvals or pauses, and no segment rollover: a turn that starts from an approval or a `continue` fails with `harness.unsupported`. A turn is at most 16 model steps.
 - One run at a time. As a container, every session's commands share one working directory.
 - No streaming: the Model Gate answers once a call has finished.
 - In a pod it does not wait for the pod's NetworkPolicy before its first call, as our engine does.

@@ -1,12 +1,11 @@
 /**
  * HTTP tools are no longer supported: `http()` is not exported, and `agents.save` refuses
- * a manifest with an HTTP tool, an HTTP stage or an HTTP verifier before anything is sent, saying
+ * a manifest with an HTTP tool before anything is sent, saying
  * to serve the tool from a remote MCP server. A code tool is refused the same way.
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
-import { DELEGATE_INPUT_SCHEMA } from "@nylorun/core/define";
 import * as sdk from "../src/index.js";
 import { Agent, tool } from "../src/index.js";
 import { AgentsClient } from "../src/client.js";
@@ -44,26 +43,6 @@ describe("HTTP tools", () => {
     ).rejects.toThrow(
       "HTTP tools are no longer supported: serve tool 'refund' from a remote MCP server, instead of the HTTP tool of agent 'orders'. See MIGRATION.md.",
     );
-    // An embedded agent's, a flow's HTTP stage and a Loop's HTTP verifier too.
-    const flow = {
-      kind: "workflow",
-      workflowSchemaVersion: 3,
-      id: "pipeline",
-      description: "Writes and publishes.",
-      root: {
-        chain: [
-          { loop: { run: { agent: "writer" }, verify: { http: { url: "https://checks.example.com/verify" } }, max: 2 } },
-          { tool: { name: "publish", inputSchema: { type: "object" }, http: { url: "https://cms.example.com/publish" } } },
-        ],
-      },
-      agents: { writer: { manifestSchemaVersion: 7, id: "writer", instructions: ["Write."] } },
-    };
-    await expect(
-      client.agents.publish({
-        name: "desk",
-        harness: { instructions: ["Pass it on."], tools: [{ name: "pipeline", description: "Writes and publishes.", inputSchema: DELEGATE_INPUT_SCHEMA, agent: flow }] },
-      } as never),
-    ).rejects.toThrow(/^HTTP tools are no longer supported: judge each attempt of the Loop with a verifier agent .* \(and 1 more\)/);
     expect(sent).toEqual([]);
     const billing = Agent({ id: "billing" })
       .mcp({ billing: { type: "streamable-http", url: "https://billing.example.com/mcp" } })

@@ -1,8 +1,8 @@
 /**
  * Each session's own sandbox (protocol 21): `client.sandboxes` and `client.secrets`, by session
  * id. A session gets a sandbox when it opens: a computer with its `/workspace` disk, its disk
- * versions and one vault of secrets for its shell and MCP servers. Its subagents and the flows it
- * opens run on it too, and it is deleted with the session. Group sessions by `metadata`.
+ * versions and one vault of secrets for its shell and MCP servers. Its subagents
+ * run on it too, and it is deleted with the session. Group sessions by `metadata`.
  *
  * - `secrets.put(sessionId, name, { value })` writes a secret before the session's first turn
  *   needs it; secret values are write-only: no call reads one back.

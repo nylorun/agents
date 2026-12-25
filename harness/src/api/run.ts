@@ -6,9 +6,8 @@
  * A run core stopped for a shutdown or a lost lease is given back (`lease.release`); core
  * settles nothing for it, as it never did for an advance it stopped.
  *
- * Our harness runs agents' turns only. A flow is something an agent calls, and the Runtime runs
- * it itself: a `turn.start` with `engine: "flow"`, which the schema still allows and no Runtime of
- * this version sends, fails with `execution.invalid-input`.
+ * Our harness runs agents' turns only. A `turn.start` with `engine: "flow"`, which the schema still allows and no
+ * Runtime of this version sends, fails with `execution.invalid-input`.
  */
 import {
   startedSkillsCatalogBlock,
@@ -88,7 +87,7 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
     if (start.engine === "flow")
       throw new HarnessError(
         "execution.invalid-input",
-        "This harness runs no flow turns: the Runtime runs a flow itself, as a tool an agent calls",
+        "This harness runs no flow turns: flows are no longer supported",
       );
     if (start.engine === "agent" && ctx.executors.prepare) {
       const prepared = await ctx.executors.prepare(run, (params) =>

@@ -164,7 +164,7 @@ function explainOne(
 /**
  * Each engine feature of the agent `manifest` describes (an agent manifest v8, as a folder
  * compiles), and of each subagent: on or off, what declares it, and the tools and text blocks it
- * adds. A flow is not explained: its agents are.
+ * adds.
  */
 export function explainEngine(manifest: AgentManifestV8): ExplainedAgent[] {
   if ("kind" in manifest.harness) return [];

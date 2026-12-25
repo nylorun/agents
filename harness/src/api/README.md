@@ -23,7 +23,7 @@ The entry a Runtime process uses: `createHarness` says `hello` on the Harness AP
 - `runTurn` claims hosted trace events (`context.injected`, `tool.validation_failed`, `subagent.compaction`) before turn settlement (`run.ts`).
 - An effect whose outcome came with the run (same id, same request hash) resolves from it; any other is sent to core as an `effect.intent`, and the harness runs the call only when core answers `execute` (`host.ts`).
 - A `harness` tool call (one of our engine's own) runs in the host; every other goes to `executors.tool`, and a `runtime` call (the Runtime's own) core answers as it journals it, so it never reaches the host (`host.ts`).
-- A `turn.start` with `engine: "flow"` fails `execution.invalid-input`: the Runtime runs a flow itself, as a tool an agent calls (`run.ts`).
+- A `turn.start` with `engine: "flow"` fails `execution.invalid-input`: flows are no longer supported (`run.ts`).
 - An effect request is checked by its hash, so a replay of a different request is refused (`host.ts`, `effectRequestHash`).
 
 ## Side effects

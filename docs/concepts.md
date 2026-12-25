@@ -21,7 +21,7 @@ web leave through the gateway, which holds the keys.
 | **Agent** | A named, versioned definition: instructions, model, tools, skills, MCP servers, plugins, and the runtime it needs (sandbox kind, image, network, setup, secret slots). Its body is the agent manifest. Each publish (`nylorun apply`, `client.agents.publish()`, `PUT /v1/agents/{name}`) makes its next version. Address it as `name` (its latest version) or `name@n`. An agent is a definition, not a running thing. See [Publishing agents](run/agents.md). |
 | **Session** | One conversation with one agent version. It pins the version it opened on for its life, and runs on a sandbox of its own. Your `metadata` (`user`, `project`) groups sessions. Messages, approvals, and answers go to it as commands; a message sent while a turn runs waits in its queue. See [Sessions](run/sessions.md). |
 | **Turn** | One message to a session, processed until it completes, pauses for a person, fails, or is cancelled. |
-| **Sandbox** | A session's own computer: a pod on Kubernetes where the agent's shell and file tools run, with its `/workspace` volume, its disk versions and a vault of secrets. It goes with its session, unless the session is kept (`keep: true`) past the Tenant's retention. Subagents and flows the session runs share it. An agent's runtime kind is `pod` (a sandbox) or `none` (no sandbox). See [Sandboxes](run/sandboxes.md). |
+| **Sandbox** | A session's own computer: a pod on Kubernetes where the agent's shell and file tools run, with its `/workspace` volume, its disk versions and a vault of secrets. It goes with its session, unless the session is kept (`keep: true`) past the Tenant's retention. Subagents the session runs share it. An agent's runtime kind is `pod` (a sandbox) or `none` (no sandbox). See [Sandboxes](run/sandboxes.md). |
 | **Files** | Artifacts: files the Runtime stores, with versions and short-lived download links. A session's uploads and outputs. See [Files](run/files.md). |
 
 ## What an agent is made of
@@ -30,7 +30,7 @@ web leave through the gateway, which holds the keys.
 | --- | --- |
 | **Agent manifest** | The document an agent version is: manifest schema 8 (a `harness` section and a `runtime` section) or 9 (the agent as an Agent Plugin, with its Runtime Configuration). Written as an agent folder (`AGENT.md` with optional `mcp.json`, `skills/`, `runtime.json`), or built with the `Agent()` builder of `@nylorun/agents`. See [Agent manifests](build/agent-manifests.md). |
 | **Tools** | What the model may call: the tools of remote MCP servers, skills, the Runtime's plugins (the sandbox tools and others), and other agents used as tools (subagents). The Runtime never calls your code during a session. See [Tools](build/tools.md). |
-| **Subagent** | An agent declared inside another, offered to it as a tool. A flow (pipe, switch, parallel, map, loop) is a subagent whose stages run in an order written as data. See [Subagents](build/subagents.md) and [Flows](build/flows.md). |
+| **Subagent** | An agent declared inside another, offered to it as a tool. See [Subagents](build/subagents.md). |
 | **Harness** | The process that runs a session's turns: `nylorun` by default, or your own, on the [Harness API](build/harness-api.md). See [Bring your own harness](build/harness.md). |
 | **Tool policy** | The Tenant's rules that allow, hold for a person, or deny tool calls, for every agent. See [Tool policy](run/tool-policy.md). |
 

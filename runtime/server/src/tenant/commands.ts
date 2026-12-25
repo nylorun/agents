@@ -2,13 +2,12 @@
  * The session command service: `message`, `approve`/`respond` and `cancel`,
  * with per-session idempotency keys. A command locks its session and commits its state
  * change, events and wakes in one transaction (the store publishes the events and delivers the
- * wakes from its outbox after commit, `Tx.wake`), then aborts a cancelled advance and cascades
- * workflow cancels to the linked agent sessions, one transaction each.
+ * wakes from its outbox after commit, `Tx.wake`), then aborts a cancelled advance.
  *
  * Wakes (`t.wake`) carry the command type as the reason and a dedupe
  * key naming the cause: `<type>:<turnId>:<segment>` for `message`, `approve` and `respond`
- * (every accepted one writes a new checkpoint segment), except that a workflow's `approve` and
- * `respond` name `<type>:<turnId>:<interactionId>`: a flow resumes in the same segment.
+ * (every accepted one writes a new checkpoint segment), except that an answer to
+ * a held tool call names `<type>:<turnId>:<interactionId>`: the turn resumes in the same segment.
  *
  * Cancel commits `cancelled` first, with a `session.cancel` signal on the control bus in the
  * same transaction; the engine host sees it before its next effect and before settlement on
@@ -36,17 +35,8 @@ import type {
   SessionCommand,
 } from "@nylorun/core/contracts";
 import { createDurableCheckpoint } from "@nylorun/harness/run";
-import { createFlowCheckpoint, resumeFlowCheckpoint, type FlowCheckpoint } from "../flows/index.js";
-import type { JsonValue } from "@nylorun/core/define";
-import {
-  commandKey,
-  cancelQueuedEffects,
-  flowInteractionOf,
-  foreignInteractionConflict,
-  isWorkflowManifest,
-  planCancelCascade,
-  wakeLinkedWorkflow,
-} from "../core/flow-host.js";
+import { FLOW_REMOVED, isWorkflowManifest, type JsonValue } from "@nylorun/core/define";
+import { commandKey } from "../core/command-key.js";
 import { resolveMessageManifest, turnManifestFor, turnManifestRequestOf } from "../core/turn-manifest.js";
 import { canonical } from "../store/canonical.js";
 import type { Tx } from "../store/types.js";
@@ -96,7 +86,6 @@ export async function command(
   } = {}
 ): Promise<unknown> {
   const { store } = ctx;
-  const cascadeCancelIds: string[] = [];
   let cancelledTurn: string | null = null;
   const response = await store.tx(async (t) => {
     const s = await lockedSession(t, id, accessOf(scope));
@@ -130,28 +119,14 @@ export async function command(
     if (command.type === "cancel") {
       cancelledTurnId = s.activeTurnId;
       cancelledTurn = cancelledTurnId;
-      const workflowCancel = isWorkflowManifest(s.manifest);
-      // Linked sessions this one started: a workflow's agents, or flow agents an agent
-      // uses as tools.
-      const cascade = await planCancelCascade({
-        t,
-        workflowSessionId: id,
-        turnId: cancelledTurnId,
-      });
       // Nothing runs, so there is nothing to cancel: no event, and the session keeps its status.
       // Clients cancel defensively (a cleanup after a failed run), on sessions long finished.
-      if (cancelledTurnId === null && cascade.agentSessionIds.length === 0) {
+      if (cancelledTurnId === null) {
         const response = { status: "accepted", turnId: null, cursor: null, requestId: command.requestId };
         await t.put("commands", key, { command, response });
         return response;
       }
       s.status = "cancelled";
-      if (workflowCancel)
-        await cancelQueuedEffects({
-          t,
-          workflowSessionId: id,
-          turnId: cancelledTurnId,
-        });
       if (cancelledTurnId !== null)
         for (const effect of await t.effectsForTurn<any>(
           id,
@@ -195,18 +170,6 @@ export async function command(
       s.checkpoint = undefined;
       s.waits = undefined;
       s.error = undefined;
-      // Cascade: cancel linked agent sessions deepest-first (after fencing this session), each
-      // in its own transaction after this one commits (child sessions are never locked here).
-      for (const agentId of cascade.agentSessionIds) {
-        const agent = await t.get<Session>("sessions", agentId);
-        if (
-          !agent ||
-          !agent.activeTurnId ||
-          ["idle", "completed", "failed", "cancelled"].includes(agent.status)
-        )
-          continue;
-        cascadeCancelIds.push(agentId);
-      }
     } else {
       // A session opened before protocol 11 (migration 0020), 13 (migration 0024), 15
       // (migrations 0029, 0030) or 16 (migration 0032) keeps its history but takes no turn.
@@ -275,28 +238,7 @@ export async function command(
         const answered = held;
         settleHeld = () => settleToolRow(t, s, answered, { kind: "completed", output });
       } else if (isWorkflowManifest(s.manifest)) {
-        // Approvals owned by linked agent sessions must be answered there.
-        const conflict = await foreignInteractionConflict({
-          t,
-          workflowSessionId: id,
-          interactionId: command.interactionId,
-        });
-        if (conflict) fail(409, conflict.message);
-        if (s.status !== "paused" || !s.checkpoint || !s.activeTurnId)
-          fail(409, "Session is not awaiting a response");
-        // The flow's own interactions: a tool node that asked (`ctx.approve`, `ctx.ask`).
-        const asked = flowInteractionOf(s.waits, id, command.interactionId);
-        if (!asked) fail(409, "Unknown interaction");
-        else if ((command.type === "approve") !== (asked.kind === "approval"))
-          fail(409, "Interaction response kind does not match the saved request");
-        // Same segment: the flow replays its journal and runs the tool again with the answer.
-        s.checkpoint = resumeFlowCheckpoint(
-          s.checkpoint as FlowCheckpoint,
-          command.interactionId,
-          command.type === "approve"
-            ? { kind: "approval", approved: command.approved }
-            : { kind: "response", value: command.value as JsonValue }
-        );
+        fail(409, `Session ${id} runs a flow: ${FLOW_REMOVED}. Cancel its turn, and open a new session on an agent.`, { code: "agent_is_flow" });
       } else {
         if (s.status !== "paused" || !s.state || !s.activeTurnId)
           fail(409, "Session is not awaiting a response");
@@ -340,10 +282,9 @@ export async function command(
       resumeTurn(s);
       s.status = "runnable";
       s.waits = undefined;
-      // A flow answers each interaction in the same segment, as a held tool call's approval is
-      // answered: the interaction names the cause.
+      // A held tool call's approval is answered in the same segment: the interaction names the cause.
       const cause =
-        isWorkflowManifest(s.manifest) || held !== undefined
+        held !== undefined
           ? command.interactionId
           : s.checkpoint!.segment;
       const commandWake = {
@@ -365,16 +306,6 @@ export async function command(
     // A cancel ends the turn, not the queue: the messages waiting start the next one.
     if (command.type === "cancel") await startQueuedTurn(ctx, t, s, id);
     await t.put("sessions", id, s);
-    // Direct cancel of a linked agent fails that node with agent.cancelled. The agent
-    // session is locked above, before wakeLinkedWorkflow locks its workflow.
-    if (command.type === "cancel")
-      await wakeLinkedWorkflow({
-        t,
-        agentSessionId: id,
-        turnId: cancelledTurnId,
-        cancelled: true,
-        error: "Agent turn was cancelled",
-      });
     const response = {
       ...(answer ?? {
         status: "accepted",
@@ -387,24 +318,6 @@ export async function command(
     return response;
   });
   if (input.type === "cancel") ctx.abortLocal(id, cancelledTurn ?? undefined);
-  // Cascade cancel linked agents deepest-first under existing fencing.
-  for (const agentId of cascadeCancelIds) {
-    try {
-      await command(
-        ctx,
-        agentId,
-        {
-          type: "cancel",
-          requestId: `flow-cascade-${id}-${agentId}`,
-          idempotencyKey: `flow-cascade-cancel:${id}:${agentId}`,
-          reason: "workflow cancelled",
-        },
-        scope
-      );
-    } catch {
-      /* agent may already be terminal */
-    }
-  }
   return response;
 }
 
@@ -416,7 +329,7 @@ export const takesMessages = (s: Session): boolean => TAKES_MESSAGES.includes(s.
 /** A message ready to start a turn: as sent, its engine input and who sent it. */
 export interface TurnMessage {
   command: MessageEventBody;
-  /** An agent's message input, or a workflow's input value. */
+  /** The message's input, as the engine reads it. */
   input: unknown;
   /** The artifacts its file parts named. */
   fileArtifacts: string[];
@@ -449,8 +362,7 @@ export type MessageAnswer =
  * an idle session whose queue was left waiting (its Agent refused the start when the last turn
  * ended, `startQueuedTurn`) tries the start again with all of them, this one last. Past `sessionQueuedMessages` it is
  * `429 queue_full`. `waiting` is the queue's length, read under the session's lock. `asked`
- * `steer` marks a waiting message so the running turn may take it before a step; a
- * workflow session can't, so it waits as `queue`.
+ * `steer` marks a waiting message so the running turn may take it before a step.
  */
 export async function acceptMessage(
   ctx: TenantContext,
@@ -476,7 +388,7 @@ export async function acceptMessage(
       { code: "queue_full" }
     );
   const queuedMessageId = randomUUID();
-  const delivery = asked === "steer" && !isWorkflowManifest(s.manifest) ? "steer" : "queue";
+  const delivery = asked;
   await t.enqueueMessage({
     id: queuedMessageId,
     sessionId: id,
@@ -509,8 +421,7 @@ export async function acceptMessage(
  * rows whose turn request (variant, `removeTools`) is the running turn's join it; the rest wait
  * for the turn's end. Writes each one's `message.user` under the turn, then one `queue.taken`
  * with the step, adds their file artifacts to the session's, and returns their inputs (each as its
- * message gave it, which the engine reads as a user message) in order. A workflow session takes
- * none.
+ * message gave it, which the engine reads as a user message) in order.
  */
 export async function takeSteeredMessages(
   t: Tx,
@@ -519,7 +430,7 @@ export async function takeSteeredMessages(
   step: number
 ): Promise<unknown[]> {
   const turnId = s.activeTurnId;
-  if (turnId === null || isWorkflowManifest(s.manifest)) return [];
+  if (turnId === null) return [];
   const running = s.turnRequest?.turnId === turnId ? s.turnRequest : undefined;
   if (running?.manifest !== undefined) return [];
   const runningTools = canonical([...new Set(running?.removeTools ?? [])].sort());
@@ -557,7 +468,7 @@ export async function takeSteeredMessages(
 /**
  * Resolves a message for a turn, now or when it leaves the queue: file parts name artifacts the
  * caller may read, each pinned to a version (any file goes since protocol 15: the harness decides
- * how the model sees it, and a workflow passes it on as data), and a turn manifest must be a
+ * how the model sees it), and a turn manifest must be a
  * variant of the pinned agent.
  */
 async function turnMessage(
@@ -577,58 +488,47 @@ async function turnMessage(
   // The skill a person starts with it: one of the root agent's skills, offered for this turn.
   const skill = "skill" in command ? command.skill : undefined;
   let input: unknown;
-  if (isWorkflowManifest(s.manifest)) {
-    if (context) fail(400, "A workflow session takes no message context: send it in the message.");
-    if (skill !== undefined) fail(400, "A workflow session runs no skill a person starts: its stages carry their own.", { code: "unknown_skill" });
-    input =
-      "content" in command
-        ? command.content
-        : parts
-        ? ({ parts: parts.pinned } as unknown as JsonValue)
-        : data!;
-  } else {
-    const resolved = resolveMessageManifest({
-      pinned: s.manifest,
-      pinnedHash: s.manifestHash,
-      messageManifest: command.manifest,
-      store: variantStore(s),
-    });
-    if (!resolved.ok) fail(400, resolved.message);
-    if (skill !== undefined) {
-      const skills = Object.keys(s.manifest.skills ?? {}).sort();
-      if (!skills.includes(skill))
-        fail(400, `The session's agent has no skill ${skill}${skills.length === 0 ? "" : `: it has ${skills.join(", ")}`}.`, {
-          code: "unknown_skill",
-          details: { skill, skills },
-        });
-      // The model reads it with the message: the person started this skill for the turn.
-      context = [
-        ...(context ?? []),
-        { type: "skill", value: `The person started the skill ${skill} for this turn: load it with load_skill and follow it.` },
-      ];
-    }
-    input =
-      "content" in command
-        ? command.content
-        : parts
-        ? { content: parts.engine }
-        : typeof data === "string"
-        ? data
-        : JSON.stringify(data);
-    const metadata = { ...(context ? { context } : {}), ...(skill !== undefined ? { skill } : {}) };
-    if (context || skill !== undefined)
-      input =
-        typeof input === "string"
-          ? { text: input, metadata }
-          : { ...(input as Record<string, unknown>), metadata };
+  const resolved = resolveMessageManifest({
+    pinned: s.manifest,
+    pinnedHash: s.manifestHash,
+    messageManifest: command.manifest,
+    store: variantStore(s),
+  });
+  if (!resolved.ok) fail(400, resolved.message);
+  if (skill !== undefined) {
+    const skills = Object.keys(s.manifest.skills ?? {}).sort();
+    if (!skills.includes(skill))
+      fail(400, `The session's agent has no skill ${skill}${skills.length === 0 ? "" : `: it has ${skills.join(", ")}`}.`, {
+        code: "unknown_skill",
+        details: { skill, skills },
+      });
+    // The model reads it with the message: the person started this skill for the turn.
+    context = [
+      ...(context ?? []),
+      { type: "skill", value: `The person started the skill ${skill} for this turn: load it with load_skill and follow it.` },
+    ];
   }
+  input =
+    "content" in command
+      ? command.content
+      : parts
+      ? { content: parts.engine }
+      : typeof data === "string"
+      ? data
+      : JSON.stringify(data);
+  const metadata = { ...(context ? { context } : {}), ...(skill !== undefined ? { skill } : {}) };
+  if (context || skill !== undefined)
+    input =
+      typeof input === "string"
+        ? { text: input, metadata }
+        : { ...(input as Record<string, unknown>), metadata };
   return { command, input, fileArtifacts, writer: commandWriter(scope), ...(trace ? { trace } : {}) };
 }
 
 /**
  * Starts a turn on session `s` (locked, taking messages) with `messages`, in order: the one door
  * for a client's message and queued ones (protocol 17). Our engine reads more than one as
- * `{kind: "messages", messages}`, each its own user message; a workflow takes one. The checkpoint
+ * `{kind: "messages", messages}`, each its own user message. The checkpoint
  * is made before the session changes, so a manifest that no longer resolves changes nothing.
  * Writes each message's `message.user` and returns the last.
  */
@@ -644,41 +544,31 @@ async function beginMessageTurn(
   if (refused !== null) return fail(402, refused, { code: "turns_refused" });
   const turnId = randomUUID();
   const first = messages[0]!;
-  let checkpoint: Session["checkpoint"];
-  if (isWorkflowManifest(s.manifest))
-    checkpoint = createFlowCheckpoint({
-      manifest: s.manifest,
-      sessionId: id,
+  const request = turnManifestRequestOf(first.command);
+  // A move to another version asked for (`session-agent`) happens here, at the turn's start.
+  await moveAskedAgent(ctx, t, s, turnId, request);
+  const resolved = turnManifestFor({ pinned: s.manifest, pinnedHash: s.manifestHash, request: request ?? {} });
+  if (!resolved.ok) return fail(400, resolved.message);
+  if (resolved.hash !== s.manifestHash) variantStore(s).put(resolved.hash, resolved.manifest);
+  // A steered message joins the running turn only when it asks the same of it.
+  if (request)
+    s.turnRequest = {
       turnId,
-      input: first.input as JsonValue,
-    });
-  else {
-    const request = turnManifestRequestOf(first.command);
-    // A move to another version asked for (`session-agent`) happens here, at the turn's start.
-    await moveAskedAgent(ctx, t, s, turnId, request);
-    const resolved = turnManifestFor({ pinned: s.manifest, pinnedHash: s.manifestHash, request: request ?? {} });
-    if (!resolved.ok) return fail(400, resolved.message);
-    if (resolved.hash !== s.manifestHash) variantStore(s).put(resolved.hash, resolved.manifest);
-    // A steered message joins the running turn only when it asks the same of it.
-    if (request)
-      s.turnRequest = {
-        turnId,
-        ...(resolved.variant === undefined ? {} : { manifest: resolved.variant }),
-        ...(request.removeTools === undefined ? {} : { removeTools: [...request.removeTools] }),
-      };
-    else delete s.turnRequest;
-    checkpoint = createDurableCheckpoint({
-      manifest: resolved.manifest,
-      sessionId: id,
-      turnId,
-      input: (messages.length === 1
-        ? first.input
-        : { kind: "messages", messages: messages.map((message) => message.input) }) as any,
-      state: s.state,
-      info: s.info,
-      startedAt: ctx.turnClock ? ctx.turnClock() : Date.now(),
-    });
-  }
+      ...(resolved.variant === undefined ? {} : { manifest: resolved.variant }),
+      ...(request.removeTools === undefined ? {} : { removeTools: [...request.removeTools] }),
+    };
+  else delete s.turnRequest;
+  const checkpoint = createDurableCheckpoint({
+    manifest: resolved.manifest,
+    sessionId: id,
+    turnId,
+    input: (messages.length === 1
+      ? first.input
+      : { kind: "messages", messages: messages.map((message) => message.input) }) as any,
+    state: s.state,
+    info: s.info,
+    startedAt: ctx.turnClock ? ctx.turnClock() : Date.now(),
+  });
   s.turnStartState = s.state;
   // A turn holds the session now: its queue, if any, waits for the turn, not for the Agent.
   delete s.queueStalled;
@@ -785,12 +675,11 @@ export async function startQueuedTurn(
     // and the same skill a person starts (none, or one) share a turn.
     const manifestOf = (row: QueuedRow) =>
       canonical([turnManifestRequestOf(row.command as MessageEventBody) ?? null, (row.command as { skill?: string }).skill ?? null]);
-    const batch = isWorkflowManifest(s.manifest) ? [queued[0]!] : [];
-    if (batch.length === 0)
-      for (const row of queued) {
-        if (manifestOf(row) !== manifestOf(queued[0]!)) break;
-        batch.push(row);
-      }
+    const batch: QueuedRow[] = [];
+    for (const row of queued) {
+      if (manifestOf(row) !== manifestOf(queued[0]!)) break;
+      batch.push(row);
+    }
     try {
       await checkAgentTurn(t, s, QUEUE_SCOPE, ctx);
       await beginMessageTurn(
@@ -933,8 +822,8 @@ export async function retryQueuedStarts(
   }
 }
 
-/** Core's own commands: the flow host's, and a drain's cancels. */
-const CORE_PRINCIPALS: Readonly<Record<string, "flow-host" | "core">> = { "flow-host": "flow-host", drain: "core" };
+/** Core's own commands: a drain's cancels. */
+const CORE_PRINCIPALS: Readonly<Record<string, "core">> = { drain: "core" };
 
 /**
  * Who sent a command, from its credential and never its body: a client over the Runtime

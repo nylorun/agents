@@ -323,7 +323,7 @@ describe("a harness", () => {
     ]);
   });
 
-  it("runs no flow turn: the Runtime runs flows itself", async () => {
+  it("runs no flow turn: flows are no longer supported", async () => {
     const core = fakeCore({});
     let calls = 0;
     await harnessFor(

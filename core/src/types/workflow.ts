@@ -1,15 +1,9 @@
-import type { AgentBinding } from "../definition/binding.js";
-import type { BoundToolDefinition } from "../definition/bound.js";
-import type { JsonObject, JsonValue } from "./shared.js";
+import type { JsonObject } from "./shared.js";
 import type { AgentManifest, HttpToolTarget, SandboxManifest } from "./manifest.js";
 
-/** Loop verify outcome: pass, or fail with required feedback. */
-export type Verdict =
-  | { readonly pass: true; readonly data?: JsonValue }
-  | { readonly pass: false; readonly feedback: string; readonly data?: JsonValue };
-
 /**
- * Workflow manifest v3 (flow agents). A flow is data: no node names developer code. Each
+ * Workflow manifest v3: a flow, read from a manifest saved before flows were removed, and refused
+ * at save (`flowRefusal`). A flow is data: no node names developer code. Each
  * stage gets the previous stage's output, and the first stage gets the flow's input.
  *
  * Every node may carry `id`. For an agent or tool it replaces the leaf's path part; for a
@@ -114,21 +108,4 @@ export interface WorkflowManifest {
   readonly root: WorkflowNode;
   /** Every agent the flow runs, by id: ReAct agents (v5) and nested flow agents (v3). */
   readonly agents: Readonly<Record<string, AgentManifest | WorkflowManifest>>;
-}
-
-/** Local implementation for a tool node key. Never serialized. */
-export type WorkflowNodeImplementation = {
-  readonly kind: "tool";
-  readonly tool: BoundToolDefinition;
-};
-
-/**
- * Built-workflow binding: manifest plus tool node key → implementation, and embedded agent
- * bindings. Not a wire format; `toJSON()` stays manifest-only.
- */
-export interface WorkflowBinding {
-  readonly manifest: WorkflowManifest;
-  /** Tool node key (path without Map indices) → local code. */
-  readonly nodes: Readonly<Record<string, WorkflowNodeImplementation>>;
-  readonly agents: Readonly<Record<string, AgentBinding>>;
 }

@@ -47,7 +47,7 @@ const MANIFESTS = [
     name: "desk",
     version: 1,
     hash: "h1",
-    manifest: { manifestSchemaVersion: 8, name: "desk", harness: { kind: "workflow", root: {}, agents: {} } },
+    manifest: { manifestSchemaVersion: 8, name: "desk", harness: { instructions: ["Help."] } },
     savedBy: { actor: "application" },
     createdAt: "2026-10-03T00:00:00.000Z",
     agents: 0,
@@ -146,9 +146,9 @@ describe("nylorun agents", () => {
     const { deps } = await running();
     expect(await agentsCommand(deps, ["list"])).toBe(0);
     expect(deps.lines).toEqual([
-      "NAME  VERSION  KIND  HARNESS         SESSIONS",
-      "box   2        pod   nylorun         2",
-      "desk  1        none  nylorun (flow)  0",
+      "NAME  VERSION  KIND  HARNESS  SESSIONS",
+      "box   2        pod   nylorun  2",
+      "desk  1        none  nylorun  0",
     ]);
   });
 

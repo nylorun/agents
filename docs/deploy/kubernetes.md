@@ -78,7 +78,7 @@ Egress is limited to the hosts you list, within the Tenant's `limits.network`; a
 `*.example.com` patterns. Private networks, loopback, the host, and cloud metadata are always
 blocked.
 
-Each session owns its pod and its `/workspace`. Its subagents and flow steps run on the same pod
+Each session owns its pod and its `/workspace`. Its subagents run on the same pod
 and may run turns at the same time: one turn per session, and their sandbox commands overlap;
 each session's commands keep their order. Subagents running at once need the same sandbox
 settings, else `409 sandbox_mismatch`. Stop, reset, snapshot and restore answer

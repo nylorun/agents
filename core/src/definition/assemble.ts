@@ -156,7 +156,7 @@ function delegationDiagnostics(items: readonly DefinitionPart[]): BuildDiagnosti
         );
       const input = delegateInputIssue(child.id, (child as { inputSchema?: unknown }).inputSchema);
       if (input) found.push(diagnostic("delegation.input", input, extra));
-      // A subagent driven by a flow runs in its own linked session; its steps may delegate in turn.
+      // A flow, in a manifest saved before flows were removed: a call of it fails, so nothing to check.
       if ((child as { kind?: unknown }).kind === "workflow") continue;
       const nested = delegatesOf(child as AgentManifest)[0];
       if (nested)

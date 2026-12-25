@@ -21,12 +21,12 @@ export class AgentBuilder<
 > extends CoreAgentBuilder<Info, Schema, Id> {
   /** Load an Agent Skills folder. */
   skills(directory: string): this {
-    return this.withPart(skills(directory) as PartDeclaration<Info>, "skills()");
+    return this.withPart(skills(directory) as PartDeclaration<Info>);
   }
 
   /** Attach an Agent Plugin package. */
   plugin(directory: string): this {
-    return this.withPart(plugin(directory) as PartDeclaration<Info>, "plugin()");
+    return this.withPart(plugin(directory) as PartDeclaration<Info>);
   }
 
   override output<S extends ToolSchemaSource>(schema: S): AgentBuilder<Info, S, Id> {

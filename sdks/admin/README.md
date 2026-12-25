@@ -176,7 +176,7 @@ harness writes, a count). The Runtime's own: request bodies and inline files
 `manifestDescriptionChars`, `secretDescriptionChars`), labels (`artifactLabels`,
 `labelKeyChars`, `labelValueChars`), secrets (`secretValueChars`, `secretHosts`),
 the tool policy and budgets (`toolRules`, `toolRuleFieldChars`, `toolRuleTextChars`,
-`modelBudgets`), flows (`flowConcurrency`, `flowMapItems`, `flowLoopIterations`), agent folders
+`modelBudgets`), agent folders
 (`folderFiles`, `folderBytes`, `folderTextFileBytes`), sessions
 (`sessionQueuedMessages`, `queuedStartMs`), disk versions (`diskVersionEntries`, `diskVersionBytes`,
 `diskLeaseMs`, `diskPodWaitMs`), model calls (`modelRequestMs`, `modelIdleMs`,

@@ -83,23 +83,16 @@ export interface HarnessService {
   stop(waitMs?: number): Promise<void>;
 }
 
-/** The keys of the Host tuning's `engine` group the Runtime reads itself: its flow engine's. */
-type RuntimeEngineKey = "flowValueChars";
-
 /**
  * The options of `createHarness` the Host tuning's `engine` group sets (`tuning.ts`): only the
- * ones set, so the engine keeps its own default for the rest. `flowValueChars` is the Runtime's
- * own flow engine's (`flows/`), never a harness's.
+ * ones set, so the engine keeps its own default for the rest.
  */
-export function engineOptionsOf(
-  engine: EngineTuning,
-): Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>> {
-  const { flowValueChars: _, ...rest } = engine;
-  // Every other key of the group is an option of `createHarness`, with a type it takes.
-  const options: Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>> = rest;
+export function engineOptionsOf(engine: EngineTuning): Pick<HarnessOptions, keyof EngineTuning> {
+  // Every key of the group is an option of `createHarness`, with a type it takes.
+  const options: Pick<HarnessOptions, keyof EngineTuning> = engine;
   return Object.fromEntries(
     Object.entries(options).filter(([, value]) => value !== undefined),
-  ) as Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>>;
+  ) as Pick<HarnessOptions, keyof EngineTuning>;
 }
 
 /** The SandboxManager's view of the session a sandbox request acts for. */

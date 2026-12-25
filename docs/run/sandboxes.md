@@ -21,8 +21,7 @@ await session.input("Sort the new issues", { idempotencyKey: crypto.randomUUID()
 ```
 
 A [session](sessions.md) gets its sandbox when it opens, and the sandbox goes when the session
-is deleted. The subagents it calls and the flows it runs open sessions of their own that run on
-its sandbox: their `sandboxOf` names it, and they share its disk and its secrets. Nothing else
+is deleted. The subagents it calls run on its sandbox, and share its disk and its secrets. Nothing else
 shares a sandbox. Group sessions by [metadata](sessions.md#metadata-and-filters), and carry a
 disk from one session to the next with a [copy of a disk version](#start-from-another-sessions-disk).
 
@@ -84,7 +83,7 @@ curl -X PATCH "$RUNTIME/v1/sessions/ses_01/sandbox" -H "authorization: Bearer $K
 Set them with `computer` when the session opens, or with `client.sandboxes.patch(id, { computer })`
 (`PATCH /v1/sessions/{id}/sandbox`; `null` clears them). A change applies from the computer's next
 start: a running computer isn't stopped. Variables apply from the next turn. A host outside the
-Tenant's limit is `400 computer_invalid`. A subagent's or flow's session can't change the
+Tenant's limit is `400 computer_invalid`. A subagent's session can't change the
 sandbox it runs on (`409 request_rejected`).
 
 ### Setup steps
@@ -131,7 +130,7 @@ curl -X POST "$RUNTIME/v1/sessions/ses_01/sandbox/steps" -H "authorization: Bear
 ## State
 
 `client.sandboxes.get(sessionId)` (`GET /v1/sessions/{id}/sandbox`) answers the sandbox a
-session runs on, its own or, for a subagent's or a flow's session, the one it was opened on:
+session runs on, its own or, for a subagent's session, the one it was opened on:
 
 | Field                    | Meaning                                                                                                                                                 |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -145,7 +144,7 @@ session runs on, its own or, for a subagent's or a flow's session, the one it wa
 | `compute.state`          | `ready`, `creating`, `running` or `stopped`. `compute.pod.imageDigest` is the image digest its pod runs.                                               |
 | `disk`                   | `latestVersion`, and the snapshot, restore or seed copying the disk now (`operation`).                                                                 |
 | `limits`                 | The artifact, skill and disk limits in force: its agent version's, else the Tenant's.                                                                  |
-| `sessions`               | The sessions on it: its own, then the subagents' and flows' it opened.                                                                                 |
+| `sessions`               | The sessions on it: its own, then the subagents' it opened.                                                                                 |
 | `lastUsedAt`, `deleteAt` | When it was last used (a turn, a secret write, a stop or a reset), and when [retention](#retention-and-idle) deletes it if it stays unused, or `null`. |
 
 | `state`          | Holds when                                                                                                                             |
@@ -186,8 +185,8 @@ reset, runs that digest: a tag that moves never changes what it runs.
 
 ## Secrets
 
-A session's vault holds the secrets its shell and MCP servers use, and its subagents' and
-flows' sessions use them too. It takes the secret slots of the version its sandbox follows.
+A session's vault holds the secrets its shell and MCP servers use, and its subagents
+use them too. It takes the secret slots of the version its sandbox follows.
 Write a slot's value after the session opens and before the turn that needs it:
 `client.secrets.put(sessionId, name, { value })` (`PUT /v1/sessions/{id}/secrets/{name}`).
 See [Secrets and credentials](credentials.md).

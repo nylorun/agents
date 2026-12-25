@@ -36,33 +36,18 @@ export { Agent, AgentBuilder } from "./builder.js";
 export {
   AgentBuildError,
   AgentLifecycleError,
-  VerdictSchema,
-  isVerdict,
-  WorkflowBuildError,
-  isBuiltWorkflow,
-  flow,
   tool,
   defineSchema,
   ToolError,
-  // The harness section `agents.publish` makes from a built agent or flow, and the gaps the
+  // The harness section `agents.publish` makes from a built agent, and the gaps the
   // Runtime refuses between a manifest's two sections, for code that builds a manifest itself.
   harnessSectionOf,
   sectionGaps,
 } from "@nylorun/core/define";
 export type {
-  FlowAgentBuilder,
-  Flow,
-  Named,
-  LoopOptions,
-  StageOptions,
-} from "@nylorun/core/define";
-export type {
   AgentOptions,
   AgentManifest,
   BuiltAgent,
-  BuiltWorkflow,
-  Verdict,
-  WorkflowBinding,
   WorkflowManifest,
   ToolDefinition,
   ToolExecutionContext,

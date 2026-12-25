@@ -2,7 +2,7 @@
  * A session's sandbox and secrets (protocol 21): `/v1/sessions/{sessionId}/sandbox/**` reads it
  * and changes its computer settings, reads its lifecycle stream, stops and resets its pod and
  * works its disk versions; `/v1/sessions/{sessionId}/secrets/**` writes its vault's secrets. A
- * subagent's or a flow's session reaches the sandbox it shares. A caller acting for a person
+ * subagent's session reaches the sandbox it shares. A caller acting for a person
  * reaches only its sessions. Secret values are write-only: no route reads one back.
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
@@ -388,7 +388,7 @@ export function sandboxRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: [TAG],
       summary: "Write a session's secret",
       description:
-        "Creates or replaces one credential of the session's vault, which the subagents and flows it opens use too: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`. The same name and type re-seals the value and binding; another type replaces it. A rotated value is used from the next request. A second credential for a host or a URL is `409 credential_conflict`. When the agent version the sandbox follows declares secret slots, send only the value (`{ value }`, or `{ headers }` for a `headers` slot): the type and binding come from the slot, and a name it does not declare is `409 secret_not_in_manifest`. A `bearer` or `headers` slot's write may add `via`, where this installation sends the credential's requests (it wins over the slot's `via`; the slot's `url` still picks the credential), and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's.",
+        "Creates or replaces one credential of the session's vault, which its subagents use too: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`. The same name and type re-seals the value and binding; another type replaces it. A rotated value is used from the next request. A second credential for a host or a URL is `409 credential_conflict`. When the agent version the sandbox follows declares secret slots, send only the value (`{ value }`, or `{ headers }` for a `headers` slot): the type and binding come from the slot, and a name it does not declare is `409 secret_not_in_manifest`. A `bearer` or `headers` slot's write may add `via`, where this installation sends the credential's requests (it wins over the slot's `via`; the slot's `url` still picks the credential), and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's.",
       request: {
         params: secretPath,
         body: {

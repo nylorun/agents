@@ -45,8 +45,8 @@ Each event type has a **layer** in the catalog, so the envelope does not carry i
 
 - **`agent`**: what the agent saw and did. Inputs (`message.user`, `interaction.*`), model calls
   (`message.assistant`, `model.failed`), tool calls (`tool.started`, `tool.completed`), the
-  harness's own work (`context.compacted`, `subagent.*`, `plan.updated`), turns (`turn.*`) and
-  a flow's stages (`flow.*`).
+  harness's own work (`context.compacted`, `subagent.*`, `plan.updated`) and turns
+  (`turn.*`).
 - **`runtime`**: what the Runtime did to the session. The queue (`message.queued`, `queue.*`),
   settings (`session.model_changed`), the computer (`environment.*`), tools found
   (`mcp.discovered`), artifacts (`artifact.*`), diagnostics (`engine.diagnostic`).

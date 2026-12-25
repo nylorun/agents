@@ -79,13 +79,12 @@ Each session owns its sandbox (protocol 21). In Harness API 6:
   to another version only when asked (`PUT /v1/sessions/{id}/agent`), at its next turn.
 * `turn.start.memory`, `turn.start.agent.selfWake` and `turn.start.agent.triggers` are never set:
   memory, triggers and wakes are not in this release.
-* No harness gets a flow's turn: the Runtime runs every flow itself, as a tool an agent calls. The
-  schema still allows `engine: "flow"`, which no Runtime of this version sends.
+* The schema still allows `engine: "flow"`, which no Runtime of this version sends: flows are no
+  longer supported.
 
 ## What a custom harness cannot do
 
 * Pause a turn itself. The tool policy's approvals work without it.
-* Run flows.
 * Receive another harness's sandbox requests.
 
 ## Next step

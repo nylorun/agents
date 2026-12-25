@@ -260,8 +260,8 @@ const runtime = await startEphemeralRuntime({
 
 Publish agents with `PUT /v1/agents/{name}` using the application principal
 (`client.agents.publish` in `@nylorun/agents`). The Runtime runs the agent from its manifest and never calls your
-code during a session: a definition with a tool that would (`tool({ run })`, a flow's tool
-stage) is refused, and so is an HTTP tool (`400 http_tools_removed`: HTTP tools are no longer
+code during a session: a definition with a tool that would (`tool({ run })`)
+is refused, and so is an HTTP tool (`400 http_tools_removed`: HTTP tools are no longer
 supported). Your services are reached as tools through remote MCP servers, whose URLs must be
 reachable from the Runtime. Each URL gets a
 credential in the session's vault (`PUT
@@ -287,7 +287,7 @@ an epoch; a Worker that takes over after a crash marks in-flight model effects
 `uncertain`, and sends an interrupted MCP tool call again with the same key. Vault ciphertext needs that Tenant's own KEK.
 
 A session whose agent version has a runtime of kind `pod` runs in its own sandbox (its root
-session's, for a subagent or a flow), its spec pinned on the session: our harness offers the sandbox tools, mounts the session's inputs at `/workspace/inputs`, and writes their notes
+session's, for a subagent), its spec pinned on the session: our harness offers the sandbox tools, mounts the session's inputs at `/workspace/inputs`, and writes their notes
 (protocol 15), and runs the calls in it. The agent declares nothing, and no tool name is
 reserved: each call names what runs it. The Tenant owns each sandbox; backend names are
 prefixed `nylorun-<tenant-id>-`.
@@ -332,7 +332,7 @@ CLI and custom clients; clients never need database access.
 
 Hosts advertising `session-delete` serve `DELETE /v1/sessions/{id}` (`session.delete()` in
 `@nylorun/agents`): the session goes with its history (events and items, turns, queued messages,
-commands and artifacts) and the sessions of flows it opened; the usage ledger keeps its model
+commands and artifacts); the usage ledger keeps its model
 calls, so the Tenant's usage and budgets do not change. A turn running refuses it
 (`409 session_busy`: cancel the turn first), and a session that is gone answers
 `deleted: false`. Its sandbox, with its disk, disk versions and secrets, goes with it. Object store bytes and the session's stream are deleted after
@@ -366,7 +366,7 @@ reports the range it serves. Under protocol 21:
   (`409 sandbox_busy`). Its secrets are under `/v1/sessions/{id}/secrets/{name}`; a secret write
   for a session whose version declares no secret slots takes a typed body, or `{ value }` for a
   plain variable (`environment_variable`).
-- **Subagents and flows run on their root session's sandbox.** Those running at once need the
+- **Subagents run on their root session's sandbox.** Those running at once need the
   same sandbox settings (kind, image, resources, network, setup, files, harness): another
   turn on other settings is `409 sandbox_mismatch`, with the sessions and a `fix`. With no turn
   running, the sandbox is repointed to the session's version and keeps `/workspace`; a setup

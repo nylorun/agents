@@ -89,17 +89,12 @@ holding a process, so an answer can come after a Runtime restart. Which calls ar
 to write the rules, is on [Tool policy](tool-policy.md#approve-a-held-call). Over A2A, a
 question puts the task in `INPUT_REQUIRED`; see [interactions/v1](../a2a/interactions/v1.md).
 
-A flow an agent calls runs in sessions of its own. `session.pending()` on the calling session
-lists the held calls of the flow's agents too, each with the `sessionId` that owns it. Answer
-on that session: `client.session(sessionId).approve(…)`.
-
 ## Cancel a turn
 
 `session.cancel({ idempotencyKey, reason })` (`nylorun sessions cancel <id>`) ends the running
 turn. Cancellation is cooperative. A tool call already sent may have taken effect: each call
 still running, or held for approval, ends with a `tool.completed` whose `status` is
 `cancelled`. A later message starts another turn from the state before the cancelled turn.
-Cancelling a turn that runs a flow cancels the flow's agents and branches.
 When no turn runs, a cancel changes nothing: it answers `accepted` with no `turnId` or
 `cursor`, writes no event and leaves the session's status as it was, so a cleanup may cancel
 any session it opened.

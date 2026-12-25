@@ -24,7 +24,7 @@ import {
 import { newSandboxId } from "@nylorun/core/compatibility";
 import { loopManifestOf, removedBuiltinRefusal, runtimeOf } from "@nylorun/core/define";
 import { hashManifest } from "@nylorun/core/compatibility";
-import { isWorkflowManifest } from "../core/flow-host.js";
+import { FLOW_REMOVED, isWorkflowManifest } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
 import type { AgentManifestRow, Tx } from "../store/types.js";
 import { sandboxSpecOf } from "../sandbox/resolve.js";
@@ -121,12 +121,11 @@ export async function versionPinOf(
   sandbox?: ReturnType<typeof sandboxSpecOf>;
 }> {
   const manifest = loopManifestOf(version.body);
-  // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`).
   if (isWorkflowManifest(manifest))
-    fail(409, `${version.name}@${version.version} is a flow, and a flow runs only as a tool an agent calls: no session opens on it.`, {
+    fail(409, `No session opens on ${version.name}@${version.version}, a flow: ${FLOW_REMOVED}.`, {
       code: "agent_is_flow",
       details: { agent: `${version.name}@${version.version}` },
-      fix: "Publish an agent whose subagent is the flow (a harness.tools entry whose agent is the flow), and open the session on it.",
+      fix: "Publish a version whose harness is an agent, and open the session on it.",
     });
   const removed = removedBuiltinRefusal(version.body);
   if (removed)

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Agent, tool } from "../src/define.js";
 import { resetDeprecationWarnings } from "../src/utils/deprecate.js";
 
-/** Flow agents: the old authoring forms warn once each; the new ones never do. */
+/** The old authoring forms warn once each; the new ones never do. */
 
 const look = tool({
   name: "look",
@@ -46,7 +46,6 @@ describe("deprecation warnings", () => {
       .mcp({ gh: { type: "sse", url: "https://x.example/gh" } })
       .output(z.string())
       .build();
-    Agent({ id: "f" }).pipe(helper).build();
     expect(codes).toEqual([]);
   });
 });

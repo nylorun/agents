@@ -46,7 +46,7 @@ it("rejects a workflow document without kind workflow", () => {
 it("refuses v1 and v2 workflow manifests with what changed", () => {
   for (const version of [1, 2])
     expect(issues({ ...shipFeature, workflowSchemaVersion: version })).toContain(
-      `workflowSchemaVersion ${version} is no longer supported: flows run no code since manifest v5 (no input, on, verify or decide functions). Rebuild the flow with the current SDK (see MIGRATION.md)`
+      `workflowSchemaVersion ${version} is no longer supported: flows run no code since manifest v5 (no input, on, verify or decide functions), and flows themselves are no longer supported (see MIGRATION.md)`
     );
   expect(issues({ ...shipFeature, workflowSchemaVersion: 9 })).toContain(
     "Unsupported workflowSchemaVersion 9"

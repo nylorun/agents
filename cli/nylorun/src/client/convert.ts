@@ -25,6 +25,7 @@ import {
   type AgentsClient,
 } from "@nylorun/agents";
 import { isAgentManifestName } from "@nylorun/core/contracts";
+import { FLOW_REMOVED, isWorkflowManifest } from "@nylorun/core/define";
 import { folderOfManifest, type FolderOfManifest } from "@nylorun/core/folder";
 import { CliError } from "../errors.js";
 import { parseStackFlags, type StackDeps } from "../stack/commands.js";
@@ -34,8 +35,7 @@ export const exportUsage = `nylorun export --folder <name>[@<version>] [--out <d
 
 Writes the agent folder of a published agent (its latest version, or <version>), for one
 published as JSON or from TypeScript: AGENT.md with its instructions, instructions/, mcp.json,
-skills/ and runtime.json, subagents as agents/<name>/, and a flow.json with its agents
-under agents/. It says whether the folder compiles back to the same manifest, and notes what it
+skills/ and runtime.json, and subagents as agents/<name>/. It says whether the folder compiles back to the same manifest, and notes what it
 cannot write the same way. Skills' files are not in a published manifest: see the notes.
 
   --folder                            write an agent folder (the only export there is)
@@ -144,6 +144,7 @@ export async function exportCommand(deps: StackDeps, args: readonly string[]): P
   const cwd = deps.cwd ?? process.cwd();
   const { client } = await runtimeClient(deps, flags);
   const view = await runtimeCall(() => client.agents.get(name, version));
+  if (isWorkflowManifest(view.manifest.harness)) throw new CliError(`${name} is a flow, and ${FLOW_REMOVED}.`, 1);
   if (view.source)
     deps.err(`${name}@${view.version} was saved from a folder: nylorun pull ${name}@${view.version} writes it was saved.`);
   const out = resolve(cwd, flags.values.get("--out") ?? name);

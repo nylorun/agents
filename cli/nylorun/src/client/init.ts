@@ -52,7 +52,6 @@ export function schemaMappings(root: string, folder: string): { fileMatch: strin
   return [
     { fileMatch: [`${base}/environment.json`], url: `${SCHEMA_BASE}/environment.json` },
     { fileMatch: [`${base}/runtime.json`], url: `${SCHEMA_BASE}/runtime.3.json` },
-    { fileMatch: [`${base}/flow.json`], url: `${SCHEMA_BASE}/flow.json` },
     { fileMatch: [`${base}/mcp.json`, `!${base}/plugins/**`], url: `${SCHEMA_BASE}/mcp.json` },
   ];
 }

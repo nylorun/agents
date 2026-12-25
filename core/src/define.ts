@@ -11,14 +11,12 @@ export type {
   HarnessErrorDetails,
   HarnessErrorOptions,
 } from "./errors.js";
-export type { AgentTool, BuiltAgent, FlowTool } from "./types/agent.js";
+export type { AgentTool, BuiltAgent } from "./types/agent.js";
 export {
   DELEGATE_INPUT_SCHEMA,
   delegateManifest,
   delegateOf,
   delegatesOf,
-  flowDelegatesOf,
-  flowDelegateManifest,
   isFlowDelegate,
   MODEL_TOOL_NAME_MAX,
 } from "./definition/delegate.js";
@@ -63,33 +61,7 @@ export { codeToolRefusal, codeToolsOf } from "./definition/code-tools.js";
 export { pluginOf, type ToolCallTrace } from "./definition/trace.js";
 export { APPROVAL_MODES, approvalRefusal, approvalsOf } from "./definition/approval.js";
 export type { CodeTool } from "./definition/code-tools.js";
-export {
-  flow,
-  FlowBuilder,
-  isFlowBuilder,
-  ROOT_POSITION,
-  childPosition,
-  embeddedAgent,
-  forEachFlowNode,
-  indexSuffix,
-  isLeafNode,
-  isWorkflowManifest,
-  leafPart,
-  leafPath,
-  stageKey,
-  stripIndices,
-} from "./definition/flow/index.js";
-export type {
-  FlowAgentBuilder,
-  Flow,
-  Named,
-  FlowOut,
-  LoopOptions,
-  StageOptions,
-  FlowNodeVisit,
-  FlowVisitNode,
-  FlowImplementations,
-} from "./definition/flow/index.js";
+export { FLOW_REMOVED, flowRefusal, flowsOf, flowToolRemoved, isWorkflowManifest } from "./definition/flow-removed.js";
 export type {
   McpServerSpec,
   ResolvedMcpToolSettings,
@@ -237,17 +209,8 @@ export {
 } from "./definition/schema.js";
 export { implementationsFor, bindingFromAgent } from "./definition/binding.js";
 export type { AgentBinding } from "./definition/binding.js";
-export {
-  VerdictSchema,
-  isVerdict,
-  WorkflowBuildError,
-  isBuiltWorkflow,
-} from "./definition/workflow/index.js";
-export type { BuiltWorkflow } from "./definition/workflow/index.js";
 export { isVariantOf, withoutTools } from "./definition/variant.js";
 export type {
-  Verdict,
-  WorkflowBinding,
   WorkflowHttpVerify,
   WorkflowLoopVerify,
   WorkflowManifest,

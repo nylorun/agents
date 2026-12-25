@@ -1,6 +1,6 @@
 /**
  * What the agent folder compiler hands the code that compiles the folders inside a folder
- * (`nested.ts`, `flow.ts`, `plugins.ts`): the folder's entries and files, what it has read so far,
+ * (`nested.ts`, `plugins.ts`): the folder's entries and files, what it has read so far,
  * and its own ways to report, read and derive. Nothing here reads a file system: like the
  * compiler, it is pure.
  */
@@ -13,27 +13,14 @@ export type SchemaLookup = { readonly schema: Record<string, unknown> } | { read
 
 /** How the folder that holds this one sees it. Set by the compiler for each folder inside another. */
 export interface FolderScope {
-  /** A subagent (`agents/<id>/` of an agent), a stage of a flow, or a plugin's skills and servers. */
-  readonly role: "subagent" | "stage" | "plugin";
-  /** For a stage: the flow root's `agents/`, which every `flow.json` under the root names. */
-  readonly namespace?: FlowNamespaceLike;
+  /** A subagent (`agents/<id>/`), or a plugin's skills and servers. */
+  readonly role: "subagent" | "plugin";
   /** Derives a slot in the uploaded folder's runtime section; `file` is this folder's. */
   readonly deriveSlot: (credential: string, type: "bearer" | "headers", url: string, file: string, at: Position | undefined, header?: string) => void;
   /** `/x`: a JSON Schema file of the uploaded folder, by its path there. */
   readonly schema: (target: string) => SchemaLookup;
   /** The uploaded folder's format, computer and engine declarations (agent-folder/2, `engine.ts`). */
   readonly engineFacts?: EngineScopeFacts;
-}
-
-/** What a loop manifest embeds for an agent of a flow: agent manifest v7 or workflow manifest v3. */
-export type EmbeddedAgent = Record<string, unknown>;
-
-/** A flow root's `agents/`: the stages its flows name by id. */
-export interface FlowNamespaceLike {
-  readonly ids: readonly string[];
-  readonly used: Set<string>;
-  /** The stage's manifest, or why there is none: an unknown id, a cycle, or errors reported already. */
-  resolve(id: string): EmbeddedAgent | "unknown" | "cycle" | "failed";
 }
 
 type Severity = AgentFolderDiagnostic["severity"];
@@ -65,7 +52,7 @@ export interface FolderContext {
   readonly readJson: (path: string) => Record<string, unknown> | undefined;
   readonly schemaAt: (file: string, field: readonly PropertyKey[], value: unknown) => Record<string, unknown> | undefined;
   /** A JSON file's `$schema`: accepted, and a warning when it names another kind's schema. */
-  readonly checkSchemaUrl: (file: string, kind: "runtime" | "tool" | "mcp" | "flow", value: unknown) => void;
+  readonly checkSchemaUrl: (file: string, kind: "runtime" | "tool" | "mcp", value: unknown) => void;
   readonly deriveSlot: (
     credential: string,
     type: "bearer" | "headers",

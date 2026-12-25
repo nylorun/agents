@@ -1,7 +1,7 @@
 /**
  * HTTP tools are no longer supported. Saving a new agent manifest version with one is
  * `400 http_tools_removed`, naming it and saying to serve it from a remote MCP server: an agent's
- * tool with `http`, an embedded agent's, a flow's HTTP stage and a Loop's HTTP verifier alike, and
+ * tool with `http` and an embedded agent's alike, and
  * a dry run lists it among its errors. No protocol changes: a version saved before still reads,
  * and a session on it calls its HTTP tool only to have the record fail the call, saying why:
  * nothing is sent.
@@ -16,7 +16,7 @@ import { DELEGATE_INPUT_SCHEMA } from "@nylorun/core/define";
 import type { AgentManifestV8 } from "@nylorun/core/contracts";
 import { startTestTenant } from "./support/tenant.js";
 import { putAgent, writeManifest } from "./support/agents.js";
-import { storeFlowVersion } from "./support/flows.js";
+import { storeVersion } from "./support/stored-versions.js";
 
 /** Calls `lookup_order` on a turn's first step, then quotes what came back. */
 const model = (async (effect: HostEffect) => {
@@ -76,17 +76,6 @@ const subagent = (name: string, body: Record<string, unknown>) => ({
   agent: { ...body, description: "Does the work." },
 });
 
-const flow = (root: Record<string, unknown>) => ({
-  kind: "workflow",
-  workflowSchemaVersion: 3,
-  id: "pipeline",
-  root,
-  agents: {
-    writer: { manifestSchemaVersion: 7, id: "writer", instructions: ["Write."] },
-    editor: { manifestSchemaVersion: 7, id: "editor", instructions: ["Edit."] },
-  },
-});
-
 describe("HTTP tools", { timeout: 30_000 }, () => {
   it.each([
     [
@@ -101,22 +90,6 @@ describe("HTTP tools", { timeout: 30_000 }, () => {
         tools: [subagent("clerk", { manifestSchemaVersion: 7, id: "clerk", instructions: ["Look up."], tools: [lookup] })],
       }),
       "serve tool 'lookup_order' from a remote MCP server, instead of the HTTP tool of agent 'clerk'",
-    ],
-    [
-      "a flow's HTTP stage",
-      manifest("desk", {
-        instructions: ["Pass it on."],
-        tools: [subagent("pipeline", flow({ chain: [{ agent: "writer" }, { tool: { name: "publish", http: { url: "https://cms.example.com/publish" } } }] }))],
-      }),
-      "serve tool 'publish' from a remote MCP server and call it from an agent, instead of the HTTP stage in the flow of 'pipeline'",
-    ],
-    [
-      "a Loop's HTTP verifier",
-      manifest("desk", {
-        instructions: ["Pass it on."],
-        tools: [subagent("pipeline", flow({ loop: { run: { agent: "writer" }, verify: { http: { url: "https://checks.example.com/verify" } }, max: 2 } }))],
-      }),
-      "judge each attempt of the Loop with a verifier agent instead of the HTTP verifier in the flow of 'pipeline'",
     ],
   ])("are refused at save, %s included, as 400 http_tools_removed", async (_, body, reason) => {
     const refused = await writeManifest(runtime.url, headers, body);
@@ -140,14 +113,14 @@ describe("HTTP tools", { timeout: 30_000 }, () => {
 
   it("in a version saved before still read", async () => {
     const before = manifest("legacy", { instructions: ["Look orders up."], tools: [lookup] });
-    const version = await storeFlowVersion(runtime, before);
+    const version = await storeVersion(runtime, before);
     const read = await call("GET", `/v1/agents/legacy/versions/${version}`);
     expect(read.status, JSON.stringify(read.body)).toBe(200);
     expect(read.body.manifest.harness.tools).toEqual([lookup]);
   });
 
   it("in a session on a version saved before fail to the model as tool.unavailable, and nothing is sent", async () => {
-    await storeFlowVersion(
+    await storeVersion(
       runtime,
       manifest("pinned", { instructions: ["Look orders up."], tools: [{ ...lookup, http: { url: serviceUrl } }] }),
     );

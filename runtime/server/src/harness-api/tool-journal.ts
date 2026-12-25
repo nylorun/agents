@@ -16,12 +16,11 @@
  * Spans. `tool.completed` also carries the call's effect id, the Tool Gate's own start
  * and end of its last send (`gate`, from its `tool_crossings` row: MCP calls through
  * the gateway, while the row is kept), and what the tool policy did when it did more than allow
- * (`policy`). A flow's tool stage, which names no tool call, ends in `flow.stage_completed` instead.
+ * (`policy`).
  */
 import type { EventPayload, EventWriter } from "@nylorun/core/contracts";
 import { pluginOf, type AgentManifest, type PluginLabel } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
-import { isFlowToolEffect } from "../core/flow-host.js";
 import type { Session } from "../tenant/context.js";
 import {
   toolCompleted,
@@ -149,8 +148,7 @@ export function firstSend(kind: ToolCallPlace, now = new Date()): ToolRowFacts {
 
 /**
  * Writes `tool.started` for `row`, a call about to be sent (or, for a question to a person, asked):
- * the same ids, name and place its `tool.completed` will carry. A flow's tool stage, which names no
- * tool call, has none.
+ * the same ids, name and place its `tool.completed` will carry.
  */
 export async function recordToolStarted(
   t: Tx,
@@ -159,7 +157,7 @@ export async function recordToolStarted(
   writer?: EventWriter,
 ): Promise<void> {
   const request = row.request as HostEffect;
-  if (request.kind !== "tool" || isFlowToolEffect(request)) return;
+  if (request.kind !== "tool") return;
   const ids = toolIds(request.context);
   if (!("callId" in ids) || request.toolName === undefined) return;
   await t.event(
@@ -237,8 +235,7 @@ async function gateOf(t: Tx, row: ToolRow): Promise<GateTimes | undefined> {
 
 /**
  * Settles a tool row with `value` (`completed`) or as `cancelled`, and writes its one
- * `tool.completed` (an agent's tool call), or `flow.stage_completed` (a flow's tool stage,
- * which names no call). Writes `row`.
+ * `tool.completed`. Writes `row`.
  */
 export async function settleToolRow(
   t: Tx,
@@ -259,26 +256,6 @@ export async function settleToolRow(
   await t.put("effects", request.effectId, row);
   const status = toolCallStatus(row) as ToolCallStatus;
   const gate = await gateOf(t, row);
-  if (isFlowToolEffect(request)) {
-    const durationMs = toolCallDuration(row);
-    await t.event(
-      s.id,
-      request.turnId,
-      "flow.stage_completed",
-      {
-        path: request.path!,
-        kind: row.toolKind ?? "http",
-        key: request.key!,
-        ...(request.iterations !== undefined ? { iterations: request.iterations } : {}),
-        effectId: request.effectId,
-        status,
-        ...(durationMs === undefined ? {} : { durationMs }),
-        ...(gate === undefined ? {} : { gate }),
-      },
-      options.writer,
-    );
-    return row.outcome;
-  }
   const transcript = toolCompleted(request, value, factsOf(row, status, gate));
   if (transcript)
     await t.event(s.id, request.turnId, "tool.completed", transcript as EventPayload<"tool.completed">, options.writer);

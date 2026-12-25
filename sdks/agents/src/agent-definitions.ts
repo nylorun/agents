@@ -2,7 +2,7 @@
  * Agents (protocol 19): `client.agents`. An agent is a named, versioned definition, its agent
  * manifest (v8): one document with what runs inside the agent loop (`harness`: the harness's id,
  * instructions, tools, skills, MCP servers, plugins, output schema, the harness's own `loop`
- * settings, memory; or a flow, `kind: "workflow"`) and what the Runtime provides around it
+ * settings, memory) and what the Runtime provides around it
  * (`runtime`: kind, image, network, setup, files, limits, secret slots). The Runtime checks the
  * two against each other when it is published (`422 manifest_inconsistent`). A session
  * (`createSession`) names an agent, `name` (its latest version) or `name@n`, and keeps that
@@ -12,11 +12,11 @@
  * its Runtime Configuration, `runtime`; Host feature `agent-manifest-v9`): the SDK lowers it as the
  * Runtime will (`lowerManifestV9`) to check it, and sends the v9 document, which the version keeps.
  *
- * `publish` takes the document, what `composeManifest` read from a folder, or a built agent or flow
+ * `publish` takes the document, what `composeManifest` read from a folder, or a built agent
  * with the runtime section to run it in: the SDK makes the harness section from the agent's
  * manifest (`harnessSectionOf`), with its skills' `secrets`, `loop` and `memory`. It first
- * uploads the files the manifest names by hash that the Runtime does not hold (skills, a flow's
- * agents' skills, runtime files), and refuses before sending a tool that runs your code or an
+ * uploads the files the manifest names by hash that the Runtime does not hold (skills,
+ * runtime files), and refuses before sending a tool that runs your code or an
  * `approval`, as the Runtime runs agents from their manifests alone.
  *
  * `publishFolder` and `planFolder` take an agent folder (`packFolder`): they compile it
@@ -47,16 +47,15 @@ import {
 import {
   approvalRefusal,
   codeToolRefusal,
+  flowRefusal,
   httpToolRefusal,
   delegateOf,
   harnessSectionOf,
-  isBuiltWorkflow,
   loopManifestOf,
   lowerManifestV9,
   removedBuiltinRefusal,
   type AgentManifest,
   type BuiltAgent,
-  type BuiltWorkflow,
   type JsonObject,
   type SkillFileSource,
   type WorkflowManifest,
@@ -65,12 +64,12 @@ import { DefinitionFilesClient } from "./definition-files.js";
 import { FolderInvalidError, type PackedFolder } from "./folder.js";
 import { id, segment, type Transport } from "./http.js";
 
-/** A built agent or flow, or anything with its id and manifest. */
+/** A built agent, or anything with its id and manifest. */
 export interface AgentSource {
   readonly id: string;
   readonly manifest: AgentManifest | WorkflowManifest;
-  build?(): BuiltAgent | BuiltWorkflow;
-  getBinding?: BuiltAgent["getBinding"] | BuiltWorkflow["getBinding"];
+  build?(): BuiltAgent;
+  getBinding?: BuiltAgent["getBinding"];
 }
 
 /**
@@ -84,9 +83,9 @@ export type AgentManifestDocument =
     })
   | (AgentManifestV9 & { readonly $schema?: string });
 
-/** An agent manifest made from a built agent or flow. */
+/** An agent manifest made from a built agent. */
 export interface AgentManifestFromAgent {
-  readonly agent: AgentSource | BuiltWorkflow;
+  readonly agent: AgentSource;
   /** The manifest's name. Default: the agent's id. */
   readonly name?: string;
   /** Default: the agent's description. */
@@ -146,11 +145,9 @@ export class ManifestGapsError extends Error {
   }
 }
 
-/** An agent's binding, with its parts; none for a flow. */
+/** An agent's binding, with its parts. */
 function agentBindingOf(agent: AgentSource) {
-  if (isBuiltWorkflow(agent) || (agent.manifest as { kind?: string }).kind === "workflow") return undefined;
   const built = agent.build?.() ?? agent;
-  if (isBuiltWorkflow(built)) return undefined;
   const binding = built.getBinding?.();
   return binding && "parts" in binding ? binding : undefined;
 }
@@ -163,20 +160,12 @@ function declarationsOf(agent: AgentSource) {
   for (const tool of binding.tools ?? []) {
     const delegate = delegateOf(tool);
     found.push(...(delegate?.agent?.getBinding().parts ?? []));
-    // A flow agent used as a tool: its agents' declarations.
-    for (const leaf of Object.values(delegate?.workflow?.getBinding().agents ?? {})) found.push(...(leaf.parts ?? []));
   }
   return found;
 }
 
 /** The bytes of every skill file the agent's definition names, by `sha256:<hex>`. */
-function skillFilesOf(agent: AgentSource | BuiltWorkflow, into = new Map<string, SkillFileSource>()) {
-  if (isBuiltWorkflow(agent)) {
-    // A flow agent embeds its agents: one document, carrying their files.
-    for (const binding of Object.values(agent.getBinding().agents))
-      skillFilesOf({ id: binding.manifest.id, manifest: binding.manifest, getBinding: () => binding }, into);
-    return into;
-  }
+function skillFilesOf(agent: AgentSource, into = new Map<string, SkillFileSource>()) {
   for (const item of declarationsOf(agent))
     for (const [sha256, source] of Object.entries(item.skillFiles ?? {})) into.set(sha256, source);
   return into;
@@ -235,7 +224,7 @@ function parseManifest(value: unknown): AgentManifestV8 {
 
 function refuse(loop: AgentManifest | WorkflowManifest, runtime?: RuntimeSection): void {
   const refusal =
-    httpToolRefusal(loop) ?? codeToolRefusal(loop) ?? approvalRefusal(loop) ?? virtualKindRefusal(runtime?.kind);
+    flowRefusal(loop) ?? httpToolRefusal(loop) ?? codeToolRefusal(loop) ?? approvalRefusal(loop) ?? virtualKindRefusal(runtime?.kind);
   if (refusal) throw new Error(refusal);
 }
 
@@ -253,7 +242,7 @@ function parseManifestV9(value: unknown): AgentManifestV9 {
 /**
  * The agent manifest v8 document `input` describes, checked as the Runtime checks its schema:
  * a document with `manifestSchemaVersion` filled in and `$schema` dropped (an agent manifest v9
- * lowered, as the Runtime runs it), or a built agent's or flow's harness section with the name,
+ * lowered, as the Runtime runs it), or a built agent's harness section with the name,
  * runtime section and loop settings given.
  */
 export function agentManifest(input: AgentManifestInput): AgentManifestV8 {
@@ -285,8 +274,6 @@ function prepare(input: AgentManifestInput): Prepared {
     refuse(loop);
     // `harnessSectionOf` leaves out the loop manifest's identity and its `requires`, checked here.
     const section = harnessSectionOf(loop, input.harness === undefined ? {} : { harness: input.harness });
-    if (input.memory !== undefined && "kind" in section)
-      throw new TypeError(`memory turns on an agent's memory; ${agent.id} is a flow, whose harness section has none`);
     const skills = "kind" in section ? undefined : withSkillSecrets(agent as AgentSource, section.skills);
     const harness = {
       ...section,

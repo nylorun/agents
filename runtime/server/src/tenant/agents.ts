@@ -38,7 +38,7 @@ import {
   type PutAgentSecretRequest,
   VIRTUAL_KIND_REMOVED,
 } from "@nylorun/core/contracts";
-import { isWorkflowManifest, parseSandboxDuration, removedBuiltinRefusal } from "@nylorun/core/define";
+import { FLOW_REMOVED, isWorkflowManifest, parseSandboxDuration, removedBuiltinRefusal } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
 import type { DeletionItem, Environment, SandboxPodState, Tx } from "../store/types.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
@@ -661,8 +661,8 @@ export async function recordAttachment(t: Tx, sessionId: string, sandboxId: stri
  * its recipe applied, after the commit. A computer is not: it wakes on the run's
  * first command; only a failed one is asked to run, and a running one's turn counts as use.
  *
- * A workflow session starts a turn only as the linked session of a flow an agent called: one
- * opened on a flow Agent before is `409 agent_is_flow`, and so are the messages queued on it.
+ * A session of a flow, opened before flows were removed, starts no turn (`409 agent_is_flow`), and
+ * neither do the messages queued on it.
  */
 export async function checkAgentTurn(
   t: Tx,
@@ -670,18 +670,14 @@ export async function checkAgentTurn(
   scope: AuthScope,
   ctx?: TenantContext,
 ): Promise<void> {
-  // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`): a workflow session
-  // the Runtime did not open for a call (`flowRootId`) was opened on a flow Agent before, and
-  // starts no turn. One already running runs to its end.
-  if (isWorkflowManifest(session.manifest) && session.flowRootId === undefined)
-    fail(
-      409,
-      `Session ${session.id} runs a flow as its Agent's own manifest, and a flow runs only as a tool an agent calls: it starts no new turn. Call the flow from an agent (a subagent whose body is the flow) and send the message to that agent's session.`,
-      { code: "agent_is_flow", details: { sessionId: session.id } },
-    );
+  if (isWorkflowManifest(session.manifest))
+    fail(409, `Session ${session.id} runs a flow and starts no new turn: ${FLOW_REMOVED}. Open a new session on an agent.`, {
+      code: "agent_is_flow",
+      details: { sessionId: session.id },
+    });
   // A version this Runtime no longer serves (memory, triggers, selfWake) starts no turn: a session
   // opened on it before keeps its history.
-  if (!isWorkflowManifest(session.manifest) && session.definition !== undefined) {
+  if (session.definition !== undefined) {
     const version = await t.agentManifest(session.definition.name, session.definition.version);
     const removed = version === undefined ? undefined : removedBuiltinRefusal(version.body);
     if (removed)
@@ -708,7 +704,7 @@ export async function checkAgentTurn(
   // protocol 14 whose recipe (a pod's, at its wake) names another harness than it applied.
   const waking = environment.pod !== undefined && (environment.pod.desired !== "running" || environment.pod.observed === "failed");
   const runs = waking ? environment.recipe.harness : environment.applied.harness;
-  if (!isWorkflowManifest(session.manifest) && runs !== harnessOf(session))
+  if (runs !== harnessOf(session))
     fail(409, `Session ${session.id}'s sandbox runs the ${runs} harness, and the session runs ${harnessOf(session)}: open a new session.`, {
       code: "harness_mismatch",
       details: { harness: harnessOf(session), agentHarness: runs },

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { AgentManifestV8Schema, type AgentManifestV8 } from "../src/contracts.js";
-import { Agent, DELEGATE_INPUT_SCHEMA } from "../src/define.js";
+import { Agent, DELEGATE_INPUT_SCHEMA, FLOW_REMOVED } from "../src/define.js";
 import { harnessSectionOf } from "../src/definition/sections.js";
 import { hashManifest } from "../src/utils/hash.js";
 import { compileAgentFolder, folderOfManifest, folderTextPaths, type AgentFolderEntry } from "../src/folder/index.js";
@@ -287,16 +287,14 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
     expect(seeded.exact).toBe(true);
   });
 
-  it("writes subagents as agents/<name>/, and a flow used as a tool with its own agents/", () => {
+  it("writes subagents as agents/<name>/", () => {
     const research = Agent({ id: "research", description: "Researches one question." })
       .instructions("Research the question.", "## Sources\n\nCite each one.")
       .mcp({ docs: { type: "streamable-http", url: "https://mcp.docs.example.com/mcp", headers: { "X-Toolsets": "read" } } })
       .output(z.object({ answer: z.string() }));
-    const step = (id: string) => Agent({ id, description: `The ${id}.` }).instructions(`Be the ${id}.`);
-    const review = Agent({ id: "review", description: "Reviews an answer." }).pipe(step("reader")).pipe(step("critic"));
     const lead = Agent({ id: "lead", description: "Leads the work." })
       .instructions("Lead.")
-      .subagents(research, review)
+      .subagents(research)
       .build();
     const folder = roundTrip({
       manifestSchemaVersion: 8,
@@ -310,16 +308,10 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
       "agents/research/instructions/01-sources.md",
       "agents/research/mcp.json",
       "agents/research/output.schema.json",
-      "agents/review/AGENT.md",
-      "agents/review/agents/critic/AGENT.md",
-      "agents/review/agents/reader/AGENT.md",
-      "agents/review/flow.json",
     ]);
     expect(text(folder, "agents/research/AGENT.md")).toBe(
       "---\nname: research\ndescription: Researches one question.\noutputSchema: ./output.schema.json\n---\nResearch the question.\n",
     );
-    expect(JSON.parse(text(folder, "agents/review/flow.json"))).toEqual({ chain: [{ agent: "reader" }, { agent: "critic" }] });
-    expect(text(folder, "agents/review/AGENT.md")).toBe("---\nname: review\ndescription: Reviews an answer.\n---\n");
   });
 
   it("builds .model() on an agent and its subagent, and writes each as model:", () => {
@@ -333,93 +325,6 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
     expect(text(folder, "AGENT.md")).toContain("model: anthropic/claude-sonnet-5-5");
     expect(text(folder, "agents/helper/AGENT.md")).toContain("model: openai/gpt-5.5");
     expect(() => Agent({ id: "x", description: "X." }).model("sonnet")).toThrow(/provider/);
-  });
-
-  it("writes a flow: flow.json, and one flat agents/ for it and its sub-flow", () => {
-    const agent = (id: string, extra: Record<string, unknown> = {}) => ({
-      manifestSchemaVersion: 7,
-      id,
-      description: `The ${id}.`,
-      instructions: [`Be the ${id}.`],
-      ...extra,
-    });
-    const textSchema = { type: "object", properties: { text: { type: "string" } }, required: ["text"] };
-    const editor = agent("editor", { outputSchema: { type: "object", properties: { pass: { type: "boolean" }, feedback: { type: "string" } }, required: ["pass"] } });
-    const manifest = {
-      manifestSchemaVersion: 8,
-      name: "brief",
-      description: "Researches a topic, then writes and publishes a brief.",
-      metadata: { team: "docs" },
-      harness: {
-        kind: "workflow",
-        inputSchema: { type: "object", properties: { topic: { type: "string" } }, required: ["topic"] },
-        outputSchema: textSchema,
-        root: {
-          chain: [
-            { agent: "triage" },
-            { id: "route", switch: { cases: { topic: { agent: "research" } }, default: { agent: "decline" } } },
-            { id: "polish", loop: { run: { agent: "writer" }, verify: { agent: "editor" }, max: 1 } },
-          ],
-        },
-        agents: {
-          triage: agent("triage", { outputSchema: { type: "object", properties: { route: { type: "string" } }, required: ["route"] } }),
-          decline: agent("decline"),
-          writer: agent("writer", { outputSchema: textSchema }),
-          editor,
-          research: {
-            kind: "workflow",
-            workflowSchemaVersion: 3,
-            id: "research",
-            description: "Researches the topic, then writes the brief.",
-            metadata: { stage: 2 },
-            outputSchema: textSchema,
-            root: {
-              chain: [
-                { id: "ask", map: { each: { agent: "researcher" } } },
-                { id: "review", parallel: { facts: { agent: "checker" }, style: { agent: "editor" } } },
-                { id: "draft", loop: { run: { agent: "writer" }, verify: { agent: "editor", id: "check" }, max: 2 } },
-              ],
-            },
-            agents: {
-              researcher: agent("researcher", { mcpServers: { wiki: { name: "wiki", type: "streamable-http", url: "https://mcp.wiki.example.com/mcp" } } }),
-              checker: agent("checker"),
-              writer: agent("writer", { outputSchema: textSchema }),
-              editor,
-            },
-          },
-        },
-      },
-    } as AgentManifestV8;
-    const folder = roundTrip(manifest);
-    expect([...folder.files.keys()]).toEqual([
-      "AGENT.md",
-      "agents/checker/AGENT.md",
-      "agents/decline/AGENT.md",
-      "agents/editor/AGENT.md",
-      "agents/editor/output.schema.json",
-      "agents/research/AGENT.md",
-      "agents/research/flow.json",
-      "agents/research/output.schema.json",
-      "agents/researcher/AGENT.md",
-      "agents/researcher/mcp.json",
-      "agents/triage/AGENT.md",
-      "agents/triage/output.schema.json",
-      "agents/writer/AGENT.md",
-      "agents/writer/output.schema.json",
-      "flow.json",
-      "input.schema.json",
-      "output.schema.json",
-    ]);
-    expect(text(folder, "AGENT.md")).toBe(
-      "---\nname: brief\ndescription: Researches a topic, then writes and publishes a brief.\ninputSchema: ./input.schema.json\noutputSchema: ./output.schema.json\nmetadata:\n  team: docs\n---\n",
-    );
-    expect(JSON.parse(text(folder, "agents/research/flow.json"))).toEqual({
-      chain: [
-        { id: "ask", map: { each: { agent: "researcher" } } },
-        { id: "review", parallel: { facts: { agent: "checker" }, style: { agent: "editor" } } },
-        { id: "draft", loop: { run: { agent: "writer" }, verify: { agent: "editor", id: "check" }, max: 2 } },
-      ],
-    });
   });
 });
 
@@ -451,78 +356,21 @@ describe("folderOfManifest: what it cannot write the same way, in notes", () => 
     expect(compiled.manifest!.harness).toEqual({ instructions: ["Refund the order."] });
   });
 
-  it("writes a flow's HTTP stage and HTTP verifier as tool nodes with a note, which the folder refuses until they are agents", () => {
-    const writer = { manifestSchemaVersion: 7, id: "writer", description: "Writes.", instructions: ["Write."] } as const;
-    const folder = folderOfManifest({
-      manifestSchemaVersion: 8,
-      name: "brief",
-      description: "A flow.",
-      harness: {
-        kind: "workflow",
-        root: {
-          chain: [
-            { loop: { run: { agent: "writer" }, verify: { http: { url: "https://cms.example.com/lint" } }, max: 1 } },
-            { tool: { name: "publish", inputSchema: { type: "object" }, http: { url: "https://cms.example.com/publish" } } },
-          ],
-        },
-        agents: { writer },
-      },
-    } as AgentManifestV8);
-    expect(folder.exact).toBe(false);
-    expect(folder.notes).toEqual([
-      'A Loop\'s HTTP verifier, which is no longer supported, is written as { "tool": "verify" }: the folder does not compile until it is a verifier agent.',
-      "Tool stage publish is an HTTP stage, which is no longer supported: flow.json names it, and the folder does not compile until the stage is an agent that calls the tool from a remote MCP server.",
-      expect.stringMatching(/^The folder does not compile: flow\.json: HTTP tools are no longer supported: judge each attempt with a verifier agent/),
-      expect.stringMatching(/^The folder does not compile: flow\.json: HTTP tools are no longer supported: serve tool 'publish' from a remote MCP server/),
-    ]);
-    expect([...folder.files.keys()].filter((path) => path.includes("tools/"))).toEqual([]);
-    expect(JSON.parse(text(folder, "flow.json"))).toEqual({
-      chain: [{ loop: { run: { agent: "writer" }, verify: { tool: "verify" }, max: 1 } }, { tool: "publish" }],
-    });
-    expect(compile(folder.files, "brief").diagnostics.filter((item) => item.severity === "error").map((item) => [item.code, item.file])).toEqual([
-      ["http_tool_removed", "flow.json"],
-      ["http_tool_removed", "flow.json"],
-    ]);
-  });
-
-  it("names what a flow's folder cannot hold: display names, an unused agent, two agents of one id", () => {
-    const writer = { manifestSchemaVersion: 7, id: "writer", description: "Writes.", instructions: ["Write."] } as const;
-    const manifest = AgentManifestV8Schema.parse({
-      manifestSchemaVersion: 8,
-      name: "brief",
-      description: "A flow.",
-      harness: {
-        kind: "workflow",
-        root: { chain: [{ agent: "writer" }, { agent: "sub" }] },
-        agents: {
-          writer: { ...writer, name: "Brief writer" },
-          spare: { manifestSchemaVersion: 7, id: "spare", description: "Never runs.", instructions: ["Wait."] },
-          sub: {
-            kind: "workflow",
-            workflowSchemaVersion: 3,
-            id: "sub",
-            description: "A sub-flow.",
-            root: { agent: "writer" },
-            agents: { writer: { ...writer, instructions: ["Write it twice."] } },
-          },
-        },
-      },
-    });
-    const folder = folderOfManifest(manifest);
-    expect(folder.exact).toBe(false);
-    expect(folder.notes).toEqual([
-      "Agent spare is embedded, and no node names it: a folder holds only the agents its flows name, so it is left out.",
-      'agents/writer/: The agent\'s display name "Brief writer" is left out: in a folder an agent\'s name is its id.',
-      "agents/sub/: It embeds an agent writer that differs from the one in agents/writer/, and a flow root's agents/ holds one agent of an id: the one there is used.",
-    ]);
-    expect([...folder.files.keys()]).toEqual(["AGENT.md", "agents/sub/AGENT.md", "agents/sub/flow.json", "agents/writer/AGENT.md", "flow.json"]);
-    // It compiles all the same: without the display name and the spare, with one writer.
-    const compiled = compile(folder.files, "brief");
-    expect(compiled.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
-    expect((compiled.manifest!.harness as { agents: Record<string, unknown> }).agents).toEqual({
-      writer,
-      sub: { kind: "workflow", workflowSchemaVersion: 3, id: "sub", description: "A sub-flow.", root: { agent: "writer" }, agents: { writer } },
-    });
+  it("leaves out a flow saved before, saying why: an agent's own, and a subagent's", () => {
+    const flow = { kind: "workflow", workflowSchemaVersion: 3, id: "review", description: "Reviews.", root: { agent: "critic" }, agents: { critic: { manifestSchemaVersion: 7, id: "critic", instructions: ["Judge."] } } };
+    const { id: _, workflowSchemaVersion: __, description: ___, ...harness } = flow;
+    const root = folderOfManifest(AgentManifestV8Schema.parse({ manifestSchemaVersion: 8, name: "review", description: "Reviews.", harness }));
+    expect([root.files.size, root.exact, root.notes]).toEqual([0, false, [`review is a flow, and ${FLOW_REMOVED}`]]);
+    const lead = folderOfManifest(
+      AgentManifestV8Schema.parse({
+        manifestSchemaVersion: 8,
+        name: "lead",
+        description: "Leads.",
+        harness: { instructions: ["Lead."], tools: [{ name: "review", description: "Reviews.", inputSchema: DELEGATE_INPUT_SCHEMA, agent: flow }] },
+      }),
+    );
+    expect([...lead.files.keys()]).toEqual(["AGENT.md"]);
+    expect(lead.notes).toEqual([`Tool review is left out: it is a flow, and ${FLOW_REMOVED}`]);
   });
 
   it("names each normalization: tool order, blank instructions, a missing description, a subagent tool's input", () => {

@@ -27,7 +27,6 @@ import {
 } from "../src/folder/compile.js";
 import { SUBAGENT_FILE_KEYS } from "../src/folder/subagent-files.js";
 import { AGENT_PLUGIN_KEYS } from "../src/folder/agent-plugin.js";
-import { LOOP_KEYS, MAP_KEYS, NODE_KINDS, SWITCH_KEYS, VERIFY_KEYS } from "../src/folder/flow.js";
 import { parseMarkdown } from "../src/folder/frontmatter.js";
 import { jsonSchemaIssues } from "../src/folder/json-schema.js";
 import { schemaErrors } from "./support/json-schema-instances.js";
@@ -48,7 +47,6 @@ function kindOf(path: string): AgentFolderSchemaKind | undefined {
   if (path === "AGENT.md") return "agent-md";
   if (path === "runtime.json") return "runtime";
   if (path === "mcp.json") return "mcp";
-  if (path === "flow.json") return "flow";
   if (segments.length === 2 && segments[0] === "tools" && path.endsWith(".json")) return "tool";
   if (segments.length === 2 && segments[0] === "triggers" && path.endsWith(".md")) return "trigger-md";
   return undefined;
@@ -160,23 +158,6 @@ Answer questions about orders.
   "skills/order-notes/SKILL.md": "---\nname: order-notes\ndescription: Notes on orders.\n---\nRead the notes.\n",
 };
 
-/** A flow with every kind of node, a verifier agent and an inline inputSchema. */
-const PIPELINE = {
-  "AGENT.md": `---\nname: pipeline\ndescription: Writes and publishes a brief.\ninputSchema:\n  type: object\n  properties:\n    topic:\n      type: string\n---\n`,
-  "flow.json": JSON.stringify({
-    $schema: `${FOLDER_SCHEMAS}flow.json`,
-    chain: [
-      { agent: "triage" },
-      { id: "route", switch: { cases: { many: { map: { each: { agent: "writer" } } } }, default: { agent: "writer" } } },
-      { id: "review", parallel: { edit: { agent: "editor" }, draft: { agent: "writer" } } },
-      { loop: { run: { agent: "writer" }, verify: { agent: "editor", id: "judge" }, max: 1 } },
-    ],
-  }),
-  "agents/triage/AGENT.md": "---\nname: triage\ndescription: Routes the request.\noutputSchema:\n  type: object\n  properties:\n    route:\n      type: string\n  required: [route]\n---\nRoute it.\n",
-  "agents/writer/AGENT.md": "---\nname: writer\ndescription: Writes the brief.\n---\nWrite it.\n",
-  "agents/editor/AGENT.md": "---\nname: editor\ndescription: Checks the brief.\n---\nCheck it.\n",
-};
-
 describe("agent folder JSON Schemas", () => {
   it("are JSON Schema 2020-12 documents the engine reads, one per kind of file", () => {
     expect(Object.keys(SCHEMAS)).toEqual([...AGENT_FOLDER_SCHEMA_KINDS]);
@@ -218,17 +199,14 @@ describe("agent folder JSON Schemas", () => {
         checked.add(kind);
       }
     }
-    expect([...checked].sort()).toEqual(["agent-md", "agent-plugin-md", "environment", "flow", "mcp", "runtime"]);
+    expect([...checked].sort()).toEqual(["agent-md", "agent-plugin-md", "environment", "mcp"]);
   });
 
-  it("validate a folder with every key, and a flow with every kind of node, that compile", () => {
-    for (const files of [ORDERS, PIPELINE]) {
-      expect(compile(files).diagnostics.filter((item) => item.severity === "error")).toEqual([]);
-      const results = validateFolder(files);
-      for (const { path, errors } of results) expect(errors, path).toEqual([]);
-    }
+  it("validate a folder with every key that compiles", () => {
+    expect(compile(ORDERS).diagnostics.filter((item) => item.severity === "error")).toEqual([]);
+    for (const { path, errors } of validateFolder(ORDERS)) expect(errors, path).toEqual([]);
     // An agent plugin's files have their own kinds, checked below, and a tool file next.
-    expect(new Set(validateFolder({ ...ORDERS, ...PIPELINE }).map((item) => item.kind))).toEqual(
+    expect(new Set(validateFolder(ORDERS).map((item) => item.kind))).toEqual(
       new Set(AGENT_FOLDER_SCHEMA_KINDS.filter((kind) => !kind.startsWith("agent-plugin-") && kind !== "environment" && kind !== "tool")),
     );
   });
@@ -316,15 +294,6 @@ Sort the inbox.
       ["mcp", { mcpServers: { s: { type: "sse", url: "https://x.example.com/${TOKEN}" } } }],
       ["mcp", { mcpServers: { "bad name": { type: "sse", url: "https://x.example.com" } } }],
       ["mcp", { servers: {} }],
-      ["flow", { agent: "a", tool: "b" }],
-      ["flow", { chain: [] }],
-      ["flow", { chain: [{ $schema: `${FOLDER_SCHEMAS}flow.json`, agent: "a" }] }],
-      ["flow", { loop: { run: { agent: "a" }, verify: { http: { url: "https://x.example.com" } }, max: 1 } }],
-      ["flow", { loop: { run: { agent: "a" }, verify: { tool: "t", id: "v" }, max: 1 } }],
-      ["flow", { loop: { run: { agent: "a" }, verify: { agent: "b" }, max: 0 } }],
-      ["flow", { switch: { cases: { a: { agent: "a" } }, fallback: { agent: "b" } } }],
-      ["flow", { parallel: {} }],
-      ["flow", { map: { each: { agent: "a" }, limit: 2 } }],
     ];
     for (const [kind, instance] of refused) expect(schemaErrors(SCHEMAS[kind], instance), `${kind} ${JSON.stringify(instance)}`).not.toEqual([]);
     // What extends leaves to the file it names.
@@ -344,15 +313,5 @@ Sort the inbox.
     expect(keysOf(SCHEMAS["agent-plugin-md"])).toEqual(sorted([...AGENT_PLUGIN_KEYS]));
     expect(keysOf(SCHEMAS.environment)).toEqual(sorted(Object.keys(AgentEnvironmentSchema.shape)));
     expect(keysOf(defsOf("mcp").McpServer)).toEqual(sorted(SERVER_KEYS));
-
-    const flow = defsOf("flow");
-    const nodes = (flow.Node!.oneOf as Json[]).map((branch) => flow[String(branch.$ref).slice("#/$defs/".length)]!);
-    expect(nodes.map((node) => keysOf(node).filter((key) => key !== "id"))).toEqual(NODE_KINDS.map((kind) => [kind]));
-    for (const node of nodes) expect(keysOf(node)).toContain("id");
-    const body = (kind: string) => ((flow[`${kind[0]!.toUpperCase()}${kind.slice(1)}Node`]!.properties as Json)[kind]) as Json;
-    expect(keysOf(body("switch"))).toEqual(sorted(SWITCH_KEYS));
-    expect(keysOf(body("map"))).toEqual(sorted(MAP_KEYS));
-    expect(keysOf(body("loop"))).toEqual(sorted(LOOP_KEYS));
-    expect(sorted([...new Set((flow.Verifier!.oneOf as Json[]).flatMap(keysOf))])).toEqual(sorted(VERIFY_KEYS));
   });
 });

@@ -3,6 +3,45 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](../compatibility.md).
 
+# Flows removed
+
+**Breaking.** Flows are no longer supported: an agent decides its own steps. `flow()`, `.pipe()`,
+`.switch()`, `.parallel()`, `.map()`, `.loop()`, `.step()`, `.input()` and `.withId()` are gone from
+`@nylorun/agents` and `@nylorun/core/define`, and so are `flow.json` and a subagent file's `flow`.
+There is no protocol change.
+
+- **Saving one is refused.** Publishing a manifest that is a flow, or has one as a tool, is
+  `400 flows_removed`; the SDK refuses it before sending. In a folder, `flow.json` and `flow` are
+  the error `flow_removed`.
+- **What was saved still reads.** Versions saved before, their sessions and their `flow.*` events
+  read as before. An agent's call of a flow fails to its model with `tool.unavailable`, and the
+  turn goes on. No session opens on a flow (`409 agent_is_flow`), and a turn that was running on
+  one when you upgrade fails. Let such turns end before you upgrade.
+- **Settings.** The Runtime limits `flowConcurrency`, `flowMapItems` and `flowLoopIterations` are
+  still accepted and returned, and nothing reads them. The Host tuning's `engine.flowValueChars` is
+  gone: remove it before you upgrade, as an unknown key stops the Runtime from starting.
+
+**Move a flow to an agent.** Write the order as the agent's instructions, and make each stage a
+subagent. Before:
+
+```ts
+const report = Agent({ id: "report", description: "Researches, then writes." }).pipe(researcher, writer);
+const lead = Agent({ id: "lead" }).instructions("Pass the topic to report.").subagents(report);
+```
+
+After:
+
+```ts
+const lead = Agent({ id: "lead" })
+  .instructions("Give the topic to researcher, then its findings to writer, and answer with what writer returns.")
+  .subagents(researcher, writer);
+```
+
+An agent calls several subagents at once when its instructions ask for it, which replaces
+`.parallel()` and `.map()`; "have reviewer check it, and revise until it passes, at most three
+times" replaces `.loop()`. For steps that must run in one exact order, put a script in a
+[skill](../build/skills.md), or call the agents one after another from your own code.
+
 # environment.json replaces runtime.json
 
 **Breaking.** An agent plugin folder says the agent's computer in `environment.json`, and

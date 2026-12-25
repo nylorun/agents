@@ -168,7 +168,7 @@ console.log(`v${plan.from} -> v${plan.to}`, plan.changes, plan.warnings);
 | `from`, `to` | The latest version (`null` for a new agent) and the version a publish would write.                                           |
 | `unchanged`  | `true` when nothing differs from the latest.                                                                                 |
 | `changes`    | Each changed field: `{ section, path, op, from, to }`, `section` being `manifest`, `harness`, or `runtime`.                 |
-| `errors`     | Every reason the publish would be refused: a flow as the agent's body, the gaps between the sections, the Tenant's limits, missing files. |
+| `errors`     | Every reason the publish would be refused: a flow, the gaps between the sections, the Tenant's limits, missing files. |
 | `warnings`   | `{ code, message }`, never a refusal. See below.                                                                             |
 
 | Warning                          | Says                                                                                                                           |
@@ -207,7 +207,7 @@ The HTTP header is `If-Match: <version>`, and the CLI flag `--if-match <n>` (one
 | `400`  | `builtin_unavailable`      | It uses memory or triggers: `harness.memory` (the `nylorun-memory` plugin), `harness.engine.triggers` (the `nylorun-triggers` plugin), `runtime.triggers`, or `runtime.selfWake: true`. `details.fields` names them. See [Agent memory](memory.md) and [Triggers and wakes](triggers.md). |
 | `400`  | `http_tools_removed`       | It has an HTTP tool. Call the service through a remote MCP server instead; see [Tools](../build/tools.md).                                                                              |
 | `400`  | `virtual_sandbox_removed`  | Its runtime section is kind `virtual`. Use `pod` (a sandbox on the Tenant's cluster) or `none`.                                                                                         |
-| `400`  | `manifest_is_flow`         | Its harness section is a flow (`kind: "workflow"`). A flow runs only as a tool an agent calls: make it a subagent of an agent and publish that. See [Flows](../build/flows.md).         |
+| `400`  | `flows_removed`            | It is a flow, or has one as a tool. Flows are no longer supported: see the [migration notes](../upgrading/migration.md#flows-removed). |
 | `400`  | `definition_files_missing` | It names files by hash the Runtime does not hold. The SDK and the CLI upload them first.                                                                                               |
 | `400`  | none                       | It breaks the Tenant's limits, or has a tool that runs code.                                                                                                                             |
 | `412`  | `manifest_changed`         | `If-Match` named a version that is no longer the latest.                                                                                                                                 |

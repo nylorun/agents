@@ -73,7 +73,7 @@ export interface HostEffect {
   readonly manifestHash: string;
   /**
    * `delegation` journals when an agent used as a tool starts and settles; hosts record it and resolve it at once.
-   * Flow effects: `agent` and `tool` (node) — each carries `path`, `key`, and `iterations`.
+   * `agent` ran a flow, which is no longer supported: no harness of this version asks for it.
    * `inputs` takes the messages steered into the running turn before a step; hosts answer it
    * at once with `{events}`.
    */
@@ -96,9 +96,9 @@ export interface HostEffect {
    * assistant message for it, and the compaction's transcript edit names it.
    */
   readonly purpose?: "summary";
-  /** Workflow node path (flow effects). */
+  /** A flow's node path, in checkpoints saved before flows were removed. */
   readonly path?: string;
-  /** Workflow node key without Map indices (flow effects). */
+  /** A flow's node key, without Map indices. */
   readonly key?: string;
   /** Iteration vector of enclosing Loops, outermost first (e.g. `"3"`, `"2.1"`); `"-"` outside Loops. */
   readonly iterations?: string;
@@ -463,18 +463,6 @@ export async function runDurable(options: {
         ? {}
         : { model: options.agentModels[ref.path] }),
     }),
-    // A flow agent used as a tool runs in its own linked session, like a flow's agent
-    // step: the host starts it, and the effect settles when its turn ends.
-    async flow(_delegate, ref, task) {
-      const outcome = await effect(
-        "agent",
-        { agentId: ref.id, input: task, path: ref.path },
-        { role: "delegate", delegationId: ref.delegationId },
-        `${ref.delegationId}:flow`,
-        { agent: ref },
-      );
-      return outcome.value as JsonValue;
-    },
     async announce(phase, ref, payload, ids) {
       await effect("delegation", payload, { ...ids }, `${ref.delegationId}:${phase}`, {
         agent: ref,

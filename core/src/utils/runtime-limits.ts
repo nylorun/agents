@@ -194,10 +194,8 @@ const harnessLimits = {
  *   Agent refused their turn's start (its disk being copied, its pod lost, the Agent deleted); the
  *   start is tried again meanwhile, and after it they fail (`queue.failed`).
  *
- * Flows:
- * - `flowConcurrency`: the most effects one flow turn runs at once; the rest wait their turn.
- * - `flowMapItems`: the most items one map stage may fan out to (`map.too-many-items` past it).
- * - `flowLoopIterations`: the most iterations one loop stage runs (`loop.too-many-iterations`).
+ * Flows (no longer supported): still accepted and returned, and nothing reads them:
+ * - `flowConcurrency`, `flowMapItems`, `flowLoopIterations`.
  *
  * Agent folders (checked when a folder is saved, and by the compiler):
  * - `folderFiles`: the most files one agent folder holds.

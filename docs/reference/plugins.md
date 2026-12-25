@@ -128,7 +128,7 @@ skills when the folder has no skill of that name (`pluginSkill`, `harness/src/to
 ## What the six contain
 
 Six plugins, fourteen tools, three skills, thirteen instruction sections, from
-`core/src/plugins/builtins.ts` and the folders in `plugins/`. No plugin ships an agent, a flow or a
+`core/src/plugins/builtins.ts` and the folders in `plugins/`. No plugin ships an agent or a
 task.
 
 | Plugin | Tools (effect) | Skill | Instructions | Requires |

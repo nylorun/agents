@@ -40,7 +40,6 @@ const PINNED: Record<string, string> = {
   "https://docs.nylorun.com/schemas/agent-folder/v1/runtime.3.json": "faa7517c9689a0979f7f50675f93360d833ff3c18aa58a90fb682d0e312fd95c",
   "https://docs.nylorun.com/schemas/agent-folder/v1/tool.json": "632f25d978ae5da96ba4abd1da5647066541a63d07af1a65579e21f45dc7c1a7",
   "https://docs.nylorun.com/schemas/agent-folder/v1/mcp.json": "d470edffee6646192dc030ce68d25d020ec2f9b710e818886e1a5703f0780094",
-  "https://docs.nylorun.com/schemas/agent-folder/v1/flow.json": "eb30c5bce859a38c6184b7aa36c7c4dc1ee1806f1d2a5fde423986bfb9261362",
   "https://docs.nylorun.com/schemas/harness-manifest/v1.6.json": "c134dde982bec2702ea66466bb4079c8ea64ee5dbf4d6cf3391544d5f5dc3a6e",
   "https://docs.nylorun.com/schemas/agent-manifest/v8.6.json": "4c7055e32def549bd9512f65f4ff235ccb037afbe2c74951114242c50a582fe7",
   "https://docs.nylorun.com/schemas/harness-api/v6.3.json": "7735c4e66699c8db7e8b5fa42f53deb7aa2b937f60cb4a6bec7939372a433259",
@@ -54,6 +53,7 @@ const PINNED: Record<string, string> = {
 
 /** `$id`s published before and no longer built: never published again, with any content. */
 const RETIRED = [
+  "https://docs.nylorun.com/schemas/agent-folder/v1/flow.json",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.2.json",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-runtime.2.json",
   "https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json",
