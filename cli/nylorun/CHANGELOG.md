@@ -1,5 +1,25 @@
 # nylorun
 
+## 0.43.0-beta
+
+### Minor Changes
+
+- 2765264: Flows are no longer supported. `flow()`, `.pipe()`, `.switch()`, `.parallel()`, `.map()`, `.loop()` and `flow.json` are gone, and publishing a manifest that is a flow or has one as a tool is `400 flows_removed`. What was saved before still reads; an agent's call of a flow in it fails to the model with `tool.unavailable`. Write the steps as the instructions of an agent with subagents. The migration notes show how.
+
+### Patch Changes
+
+- Pin core to the tested release.
+- Pin agents to the tested release.
+- Pin admin to the tested release.
+- Pin runtime to the tested release.
+- Pin studio to the tested release.
+- Updated dependencies [2765264]
+- Updated dependencies
+- Updated dependencies
+  - @nylorun/core@0.79.0-beta
+  - @nylorun/agents@0.52.0-beta
+  - @nylorun/admin@0.27.11-beta
+
 ## 0.42.0-beta
 
 ### Minor Changes
