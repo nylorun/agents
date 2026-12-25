@@ -1,6 +1,7 @@
 /**
  * Agent plugin folders: an agent written as an Agent Plugin, compiled to agent manifest v9.
- * A folder with a `plugin.json` at its root and an `AGENT.md` that names no `format` is one:
+ * A folder whose `AGENT.md` names no `format`, with an `environment.json` or a `plugin.json` at its
+ * root, is one:
  *
  * ```markdown
  * ---
@@ -15,8 +16,9 @@
  * You sort the support inbox…
  * ```
  *
- * `runtime.json` is the agent's Runtime Configuration: the runtime section, plus `harness` (`id`,
- * `loop`, `toolSearch`, `outputs`) and `roles`. Subagents are files, `agents/<id>.md`, and
+ * `environment.json` is the agent's computer (`environment.ts`). `AGENT.md`'s `harness` sets the
+ * harness that runs the loop (`id`, `loop`, `toolSearch`, `programmaticTools`), and `roles` the model
+ * of each role. Subagents are files, `agents/<id>.md`, and
  * `tools/`, `skills/`, `mcp.json` and `plugins/` are the library they draw on, as in
  * `agent-folder/4`. `nylorun-memory` takes its settings in its entry
  * (`{ nylorun-memory: { access: read_only, instructions: … } }`).
@@ -36,11 +38,15 @@ import {
   type AgentMemorySettings,
   type RuntimeHarness,
   type RuntimePluginEntry,
+  type RuntimeSection,
 } from "../contracts.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { lowerManifestV9Checked, memoryOfPlugins, ownLoopOf, runtimeToolsOff } from "../definition/agent-plugin.js";
 import { isPluginName, LEGACY_PLUGIN_NAMES, PLUGIN_NAMES, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
 import { canonical } from "../utils/canonical.js";
 import type { AgentFolderDiagnostic, CompileAgentFolderInput, CompiledAgentFolder } from "./compile.js";
+import { AgentEnvironmentSchema, ENVIRONMENT_FILE, runtimeOfEnvironment } from "./environment.js";
 import { parseMarkdown } from "./frontmatter.js";
 import { parseJson, pointerOf, type Located } from "./json.js";
 import { PLUGIN_KEYS } from "./plugins.js";
@@ -52,19 +58,18 @@ export const AGENT_PLUGIN_FORMAT = "agent-plugin/1";
 /** The file that makes a folder an agent plugin. */
 export const PLUGIN_MANIFEST_FILE = "plugin.json";
 const AGENT_FILE = "AGENT.md";
+/** The file an `agent-folder/1`–`4` folder says its runtime section in, which `environment.json` stands for. */
 const RUNTIME_FILE = "runtime.json";
 
 /** The keys of an agent plugin's `AGENT.md`: those of `agent-folder/4` it keeps. */
-export const AGENT_PLUGIN_KEYS = ["name", "description", "model", "effort", "plugins", "metadata", "outputSchema", "mcpServers", "skills", "tools", "disallowedTools"] as const;
+export const AGENT_PLUGIN_KEYS = ["name", "description", "model", "effort", "plugins", "metadata", "outputSchema", "mcpServers", "skills", "tools", "disallowedTools", "harness", "roles"] as const;
 /** The `agent-folder/4` keys an agent plugin's `AGENT.md` refuses, with where each went. */
 export const AGENT_PLUGIN_MOVED_KEYS: Readonly<Record<string, string>> = Object.freeze({
-  format: "An agent plugin folder names no format: its plugin.json makes it one. Fix: remove format (or remove plugin.json to keep an agent-folder/1-4 folder)",
-  harness: "harness is runtime.json's harness.id in an agent plugin folder",
-  loop: "loop is runtime.json's harness.loop in an agent plugin folder; plan, connections and ask are the Runtime plugins nylorun-plan and nylorun-interactions",
+  format: "An agent plugin folder names no format. Fix: remove format (or remove plugin.json to keep an agent-folder/1-4 folder)",
+  loop: "loop is harness.loop in an agent plugin folder; plan, connections and ask are the Runtime plugins nylorun-plan and nylorun-interactions",
   memory: "memory is the Runtime plugin nylorun-memory in an agent plugin folder: list it in plugins, with its settings ({ nylorun-memory: { access: read_only } })",
   engine:
-    "engine is not written in an agent plugin folder: the Runtime plugins in plugins declare the engine features, and runtime.json's harness sets toolSearch and outputs",
-  roles: "roles are runtime.json's roles in an agent plugin folder",
+    "engine is not written in an agent plugin folder: the Runtime plugins in plugins declare the engine features, and harness sets toolSearch and programmaticTools",
   inputSchema: "inputSchema is a flow's, and a flow is not an agent plugin: keep it an agent-folder/1-4 folder",
 });
 /** The keys of a Runtime plugin's entry in `plugins:`: its tools left on, then `nylorun-memory`'s settings. */
@@ -76,9 +81,9 @@ export interface PluginFolderFacts {
   readonly runtimePlugins: readonly { readonly name: PluginName; readonly tools?: readonly string[] }[];
   /** `nylorun-memory`'s settings. */
   readonly memory?: AgentMemorySettings;
-  /** `runtime.json`'s `harness`. */
+  /** `AGENT.md`'s `harness`. */
   readonly harness?: RuntimeHarness;
-  /** `runtime.json`'s `roles`. */
+  /** `AGENT.md`'s `roles`. */
   readonly roles?: Readonly<Record<string, string>>;
 }
 
@@ -93,9 +98,9 @@ function textOf(bytes: Uint8Array | undefined): string | undefined {
   }
 }
 
-/** Whether the uploaded folder is an agent plugin: a root `plugin.json`, and an `AGENT.md` with no `format`. */
+/** Whether the uploaded folder is an agent plugin: a root `environment.json` or `plugin.json`, and an `AGENT.md` with no `format`. */
 export function folderIsPlugin(input: CompileAgentFolderInput): boolean {
-  if (!input.entries.some((entry) => entry.path === PLUGIN_MANIFEST_FILE)) return false;
+  if (!input.entries.some((entry) => entry.path === PLUGIN_MANIFEST_FILE || entry.path === ENVIRONMENT_FILE)) return false;
   const text = textOf(input.files.get(AGENT_FILE));
   if (text === undefined) return false;
   const parsed = parseMarkdown(text);
@@ -105,10 +110,11 @@ export function folderIsPlugin(input: CompileAgentFolderInput): boolean {
 /**
  * `front`, an agent plugin's `AGENT.md` frontmatter, made the `agent-folder/4` frontmatter it
  * stands for, in place: its Runtime plugins by name, the tools they leave off in
- * `mcpServers.nylorun`, and `runtime.json`'s `harness` and `roles` as the keys format 4 reads.
+ * `mcpServers.nylorun`, and `harness` and `roles` as the keys format 4 reads.
  */
 export function applyPluginFacts(front: Record<string, unknown>, facts: PluginFolderFacts): void {
   for (const key of Object.keys(AGENT_PLUGIN_MOVED_KEYS)) delete front[key];
+  for (const key of ["harness", "roles"]) delete front[key];
   front.format = "agent-folder/4";
   front.plugins = facts.runtimePlugins.map((entry) => entry.name);
   const off = runtimeToolsOff(facts.runtimePlugins);
@@ -189,8 +195,8 @@ export function documentOf(manifest: AgentManifestV8, facts: PluginFolderFacts):
 }
 
 /**
- * Compiles an agent plugin folder: its own checks (`AGENT.md`'s `plugins:`, `runtime.json`'s
- * `harness` and `roles`, `plugin.json`), then the `agent-folder/4` folder it stands for, through
+ * Compiles an agent plugin folder: its own checks (`AGENT.md`'s `plugins:`, `harness` and `roles`,
+ * `environment.json`, `plugin.json`), then the `agent-folder/4` folder it stands for, through
  * `compile`, then its agent manifest v9 document, which must lower to what it compiled.
  */
 export function compileAgentPlugin(
@@ -293,31 +299,63 @@ export function compileAgentPlugin(
         file: `plugins/${name}/${PLUGIN_MANIFEST_FILE}`,
       });
 
-  // runtime.json: the Runtime Configuration's harness and roles.
+  // AGENT.md: harness and roles.
   let harness: RuntimeHarness | undefined;
+  if (front.harness !== undefined) {
+    const parsed = RuntimeHarnessSchema.safeParse(front.harness);
+    if (parsed.success) harness = parsed.data;
+    else for (const issue of parsed.error.issues) error("value_invalid", `${["harness", ...issue.path].join(".")}: ${issue.message}`, AGENT_FILE, ["harness", ...issue.path], issue.code === "unrecognized_keys");
+  }
   let roles: Readonly<Record<string, string>> | undefined;
-  const runtimeText = textOf(input.files.get(RUNTIME_FILE));
-  const runtime = runtimeText === undefined ? undefined : parseJson(runtimeText);
-  if (runtime?.ok && isObject(runtime.value)) {
-    positions.set(RUNTIME_FILE, runtime.positions);
-    if (runtime.value.harness !== undefined) {
-      const parsed = RuntimeHarnessSchema.safeParse(runtime.value.harness);
-      if (parsed.success) harness = parsed.data;
+  if (front.roles !== undefined) {
+    const parsed = AgentRolesSchema.safeParse(front.roles);
+    if (parsed.success) roles = parsed.data;
+    else for (const issue of parsed.error.issues) error("value_invalid", `${["roles", ...issue.path].join(".")}: ${issue.message}`, AGENT_FILE, ["roles", ...issue.path]);
+  }
+
+  // environment.json: the agent's computer, compiled as the runtime section it stands for.
+  if (input.entries.some((entry) => entry.path === RUNTIME_FILE))
+    error(
+      "runtime_json_replaced",
+      `${ENVIRONMENT_FILE} replaces ${RUNTIME_FILE}, which is not read: move the computer (image, network, setup, env, resources) to ${ENVIRONMENT_FILE}, and harness and roles to ${AGENT_FILE}. Then remove ${RUNTIME_FILE}`,
+      RUNTIME_FILE,
+    );
+  let runtime: RuntimeSection | undefined;
+  if (input.entries.some((entry) => entry.path === ENVIRONMENT_FILE)) {
+    const text = textOf(input.files.get(ENVIRONMENT_FILE));
+    const json = text === undefined ? undefined : parseJson(text);
+    if (!json?.ok) diagnostics.push({
+        severity: "error",
+        code: "json_invalid",
+        message: `${ENVIRONMENT_FILE} is not JSON${json ? `: ${json.message}` : " in UTF-8"}`,
+        file: ENVIRONMENT_FILE,
+        ...(json ? { line: json.at.line, column: json.at.column } : {}),
+      });
+    else {
+      positions.set(ENVIRONMENT_FILE, json.positions);
+      const parsed = AgentEnvironmentSchema.safeParse(json.value);
+      if (parsed.success) runtime = runtimeOfEnvironment(parsed.data);
       else
-        for (const issue of parsed.error.issues)
-          error("value_invalid", `harness${issue.path.length > 0 ? `.${issue.path.join(".")}` : ""}: ${issue.message}`, RUNTIME_FILE, ["harness", ...issue.path], issue.code === "unrecognized_keys");
-    }
-    if (runtime.value.roles !== undefined) {
-      const parsed = AgentRolesSchema.safeParse(runtime.value.roles);
-      if (parsed.success) roles = parsed.data;
-      else for (const issue of parsed.error.issues) error("value_invalid", `roles${issue.path.length > 0 ? `.${issue.path.join(".")}` : ""}: ${issue.message}`, RUNTIME_FILE, ["roles", ...issue.path]);
+        for (const issue of parsed.error.issues) {
+          if (issue.code === "unrecognized_keys")
+            for (const key of issue.keys) {
+              const known = issue.path[0] === "network" ? ["access", "allowedHosts"] : issue.path[0] === "resources" ? ["cpus", "memory", "disk"] : issue.path[0] === "credentials" ? ["name", "hosts", "description"] : Object.keys(AgentEnvironmentSchema.shape);
+              const close = suggestion(key, known);
+              error("unknown_key", `Unknown key '${key}'. Known keys: ${known.join(", ")}.${close ? ` Did you mean '${close}'?` : ""}`, ENVIRONMENT_FILE, [...issue.path, key], true);
+            }
+          else error("value_invalid", `${issue.path.length > 0 ? `${issue.path.join(".")}: ` : ""}${issue.message}`, ENVIRONMENT_FILE, issue.path);
+        }
     }
   }
 
   // plugin.json: the folder as an Agent Plugin, named as the agent is.
+  // A folder with environment.json needs none.
+  const named = input.entries.some((entry) => entry.path === PLUGIN_MANIFEST_FILE);
   const manifestText = textOf(input.files.get(PLUGIN_MANIFEST_FILE));
   const pluginJson = manifestText === undefined ? undefined : parseJson(manifestText);
-  if (!pluginJson || !pluginJson.ok || !isObject(pluginJson.value))
+  if (!named) {
+    // Nothing to check.
+  } else if (!pluginJson || !pluginJson.ok || !isObject(pluginJson.value))
     error("plugin_json_invalid", `${PLUGIN_MANIFEST_FILE} holds a JSON object, the Agent Plugin's manifest, with the agent's name`, PLUGIN_MANIFEST_FILE);
   else {
     positions.set(PLUGIN_MANIFEST_FILE, pluginJson.positions);
@@ -333,9 +371,9 @@ export function compileAgentPlugin(
     ...(harness === undefined ? {} : { harness }),
     ...(roles === undefined ? {} : { roles }),
   };
-  const compiled = compileFormat4(input, (expanded) => compile(expanded, facts));
+  const compiled = compileFormat4(withRuntime(input, runtime), (expanded) => compile(expanded, facts));
   // plugin.json is this compiler's, not a file the folder only keeps.
-  const rest = compiled.diagnostics.filter((item) => !(item.code === "file_not_compiled" && item.file === PLUGIN_MANIFEST_FILE));
+  const rest = compiled.diagnostics.filter((item) => !(item.code === "file_not_compiled" && item.file === PLUGIN_MANIFEST_FILE)).map(asWritten);
   const all = sortDiagnostics([...diagnostics, ...rest]);
   if (all.some((item) => item.severity === "error") || !compiled.manifest) return { diagnostics: all, compiler: AGENT_PLUGIN_FORMAT };
   const document = documentOf(compiled.manifest, facts);
@@ -354,6 +392,29 @@ export function compileAgentPlugin(
       compiler: AGENT_PLUGIN_FORMAT,
     };
   return { manifest: lowered, document, diagnostics: all, compiler: AGENT_PLUGIN_FORMAT };
+}
+
+/** `input` with the runtime section `environment.json` stands for in its place. */
+function withRuntime(input: CompileAgentFolderInput, runtime: RuntimeSection | undefined): CompileAgentFolderInput {
+  const kept = input.entries.filter((entry) => entry.path !== ENVIRONMENT_FILE && entry.path !== RUNTIME_FILE);
+  const files = new Map(input.files);
+  files.delete(ENVIRONMENT_FILE);
+  files.delete(RUNTIME_FILE);
+  if (runtime === undefined) return { ...input, entries: kept, files };
+  const bytes = new TextEncoder().encode(JSON.stringify(runtime));
+  files.set(RUNTIME_FILE, bytes);
+  return { ...input, entries: [...kept, { path: RUNTIME_FILE, size: bytes.byteLength, sha256: bytesToHex(sha256(bytes)) }], files };
+}
+
+/** A diagnostic about the runtime section, in the words of the `environment.json` it was written in. */
+function asWritten(item: AgentFolderDiagnostic): AgentFolderDiagnostic {
+  const message = item.message
+    .replaceAll(`add ${RUNTIME_FILE} with "kind": "pod"`, `add ${ENVIRONMENT_FILE}, which may be {}`)
+    .replaceAll(`set "kind": "pod" in ${RUNTIME_FILE}`, `add ${ENVIRONMENT_FILE}, which may be {}`)
+    .replaceAll(RUNTIME_FILE, ENVIRONMENT_FILE);
+  if (item.file !== RUNTIME_FILE) return message === item.message ? item : { ...item, message };
+  const { line: _line, column: _column, ...rest } = item;
+  return { ...rest, message, file: ENVIRONMENT_FILE };
 }
 
 function sortDiagnostics(diagnostics: AgentFolderDiagnostic[]): AgentFolderDiagnostic[] {

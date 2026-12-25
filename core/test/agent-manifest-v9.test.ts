@@ -274,8 +274,11 @@ describe("agent plugin folders", () => {
   it("compile to agent manifest v9, which lowers to what the same agent-folder/4 folder compiles to", () => {
     const plugin = compile({
       "plugin.json": JSON.stringify({ name: "bot", description: "A bot." }),
-      "AGENT.md": PLUGIN_ROOT("  - nylorun-memory\n  - nylorun-plan\n  - nylorun-artifacts\n  - nylorun-sandbox: { tools: [bash, read, grep, glob] }\n"),
-      "runtime.json": JSON.stringify({ kind: "pod", harness: { loop: { compaction: { threshold: 40000 } } }, roles: { builder: "anthropic/claude-opus-4-1" } }),
+      "AGENT.md": PLUGIN_ROOT(
+        "  - nylorun-memory\n  - nylorun-plan\n  - nylorun-artifacts\n  - nylorun-sandbox: { tools: [bash, read, grep, glob] }\n",
+        "harness: { loop: { compaction: { threshold: 40000 } } }\nroles: { builder: anthropic/claude-opus-4-1 }\n",
+      ),
+      "environment.json": "{}",
       ...LIBRARY,
     });
     const v4 = compile({
@@ -321,37 +324,36 @@ describe("agent plugin folders", () => {
     const listed = compile({
       "plugin.json": JSON.stringify({ name: "bot" }),
       "AGENT.md": PLUGIN_ROOT("  - kit\n"),
-      "runtime.json": JSON.stringify({ kind: "pod" }),
+      "environment.json": "{}",
       ...kit,
     });
     expect(errors(listed.diagnostics)).toEqual([]);
     expect(listed.document!.plugin.plugins).toEqual([{ name: "kit", version: "1.0.0" }]);
-    const unlisted = compile({ "plugin.json": JSON.stringify({ name: "bot" }), "AGENT.md": PLUGIN_ROOT("  - nylorun-plan\n"), "runtime.json": JSON.stringify({ kind: "pod" }), ...kit });
+    const unlisted = compile({ "plugin.json": JSON.stringify({ name: "bot" }), "AGENT.md": PLUGIN_ROOT("  - nylorun-plan\n"), "environment.json": "{}", ...kit });
     expect(errors(unlisted.diagnostics).map((item) => item.code)).toEqual(["plugin_unlisted"]);
   });
 
   it("refuses agent-folder/4's keys that moved, with where each went", () => {
     const result = compile({
       "plugin.json": JSON.stringify({ name: "bot" }),
-      "AGENT.md": md("name: bot\ndescription: A bot.\nmemory: { access: read_only }\nloop: { plan: true }\nroles: { builder: anthropic/claude-opus-4-1 }\nplugins: [nylorun-plan]\n", "Hi.\n"),
+      "AGENT.md": md("name: bot\ndescription: A bot.\nmemory: { access: read_only }\nloop: { plan: true }\nplugins: [nylorun-plan]\n", "Hi.\n"),
     });
     expect(errors(result.diagnostics).map((item) => [item.code, item.line])).toEqual([
       ["plugin_key_moved", 4],
       ["plugin_key_moved", 5],
-      ["plugin_key_moved", 6],
     ]);
   });
 
-  it("checks plugin.json, plugins entries and runtime.json's harness", () => {
+  it("checks plugin.json, plugins entries and harness", () => {
     const result = compile({
       "plugin.json": JSON.stringify({ name: "other" }),
-      "AGENT.md": PLUGIN_ROOT("  - nylorun-sandbox: { tools: [bsh] }\n  - nylorun-plan: { access: read_only }\n  - nowhere\n"),
-      "runtime.json": JSON.stringify({ kind: "pod", harness: { loop: { ask: true } } }),
+      "AGENT.md": PLUGIN_ROOT("  - nylorun-sandbox: { tools: [bsh] }\n  - nylorun-plan: { access: read_only }\n  - nowhere\n", "harness: { loop: { ask: true } }\n"),
+      "environment.json": "{}",
     });
     expect(errors(result.diagnostics).map((item) => item.code).sort()).toEqual(["name_mismatch", "plugin_unknown", "tool_unknown", "unknown_key", "value_invalid"]);
   });
 
-  it("leaves a folder with a format, or without plugin.json, to agent-folder/1-4", () => {
+  it("leaves a folder with a format, or without environment.json or plugin.json, to agent-folder/1-4", () => {
     const v1 = compile({ "AGENT.md": md("name: bot\ndescription: A bot.\n", "Hi.\n") });
     expect(v1.compiler).toBe("agent-folder/1");
     expect(v1.document).toBeUndefined();
@@ -367,7 +369,7 @@ describe("agent plugin folders", () => {
         const plugin = compile({
           "plugin.json": JSON.stringify({ name: "bot" }),
           "AGENT.md": PLUGIN_ROOT(`  - ${name}: { tools: [${kept.join(", ")}] }\n`),
-          "runtime.json": JSON.stringify({ kind: "pod" }),
+          "environment.json": "{}",
         });
         const off = all.filter((tool) => !kept.includes(tool));
         const v4 = compile({
@@ -378,6 +380,55 @@ describe("agent plugin folders", () => {
         expect(plugin.manifest, `${name} ${kept.join(",")}`).toEqual(v4.manifest);
       }
     }
+  });
+});
+
+describe("environment.json", () => {
+  const folder = (environment: unknown, extra: Record<string, string> = {}) =>
+    compile({ "AGENT.md": md("name: bot\ndescription: A bot.\n", "Hi.\n"), "environment.json": typeof environment === "string" ? environment : JSON.stringify(environment, null, 2), ...extra });
+
+  it("is the agent's computer, and makes the folder an agent plugin with no plugin.json", () => {
+    const result = folder({
+      $schema: "https://docs.nylorun.com/schemas/agent-folder/v1/environment.json",
+      image: "ghcr.io/nylorun/computer-browser:1",
+      network: { access: "limited", allowedHosts: ["staging.example.com"] },
+      setup: "mkdir -p reports",
+      env: { REPORT_MODE: "daily" },
+      credentials: [{ name: "STAGING_KEY", hosts: ["staging.example.com"], description: "Signs in to staging" }],
+      resources: { cpus: 2, memory: "4GiB", disk: "10GiB" },
+    });
+    expect(result.diagnostics).toEqual([]);
+    expect(result.compiler).toBe("agent-plugin/1");
+    expect(result.manifest!.runtime).toEqual({
+      kind: "pod",
+      image: "ghcr.io/nylorun/computer-browser:1",
+      resources: { cpus: 2, memory: "4GiB" },
+      storage: "10GiB",
+      network: { allowedHosts: ["staging.example.com"] },
+      setup: [{ command: "mkdir -p reports" }],
+      env: { REPORT_MODE: "daily" },
+      secrets: { STAGING_KEY: { type: "environment_secret", allowedHosts: ["staging.example.com"], description: "Signs in to staging" } },
+    });
+    expect(folder({}).manifest!.runtime).toEqual({ kind: "pod" });
+    expect(folder({ network: { access: "open" } }).manifest!.runtime).toEqual({ kind: "pod", network: { allowedHosts: ["*"] } });
+    expect(folder({ network: { access: "off" } }).manifest!.runtime).toEqual({ kind: "pod", network: { allowedHosts: [] } });
+  });
+
+  it("names what is wrong where it is written", () => {
+    const at = (environment: unknown) => errors(folder(environment).diagnostics).map((item) => [item.code, item.file, item.line, item.message]);
+    expect(at({ imge: "x" })).toEqual([["unknown_key", "environment.json", 2, expect.stringContaining("Did you mean 'image'?")]]);
+    expect(at({ network: { access: "limited" } })).toEqual([["value_invalid", "environment.json", 3, expect.stringContaining("allowedHosts")]]);
+    expect(at({ network: { access: "open", allowedHosts: ["a.example.com"] } })).toEqual([["value_invalid", "environment.json", 4, expect.stringContaining('"access": "limited"')]]);
+    expect(at({ credentials: [{ name: "KEY", hosts: ["a.example.com"] }, { name: "KEY", hosts: ["b.example.com"] }] })).toEqual([
+      ["value_invalid", "environment.json", expect.any(Number), expect.stringContaining("names KEY twice")],
+    ]);
+    expect(at("{ image")).toEqual([["json_invalid", "environment.json", 1, expect.any(String)]]);
+  });
+
+  it("replaces runtime.json, which is refused with where it went", () => {
+    const refused = errors(folder({}, { "runtime.json": JSON.stringify({ kind: "pod" }) }).diagnostics);
+    expect(refused.map((item) => [item.code, item.file])).toEqual([["runtime_json_replaced", "runtime.json"]]);
+    expect(refused[0]!.message).toContain("environment.json replaces runtime.json");
   });
 });
 
@@ -392,7 +443,8 @@ describe("migrating a folder to an agent plugin", () => {
       vendored,
     });
     if (!edit.ok) throw new Error(edit.reason);
-    return { ...files, "AGENT.md": edit.agentMd, ...(edit.runtimeJson === undefined ? {} : { "runtime.json": edit.runtimeJson }), "plugin.json": edit.pluginJson };
+    const { "runtime.json": _replaced, ...rest } = files;
+    return { ...rest, "AGENT.md": edit.agentMd, ...(edit.environmentJson === undefined ? {} : { "environment.json": edit.environmentJson }), "plugin.json": edit.pluginJson };
   };
 
   it("writes a plugin.json that names the Agent Plugins 1.0.0 schema", () => {
@@ -443,6 +495,15 @@ describe("migrating a folder to an agent plugin", () => {
       { name: "nylorun-interactions", tools: ["request_connection"] },
       { name: "nylorun-sandbox", tools: ["read"] },
     ]);
+  });
+
+  it("moves runtime.json's computer to environment.json, and stops on what is not the computer", () => {
+    const runtime = { kind: "pod", image: "example.com/box:1", network: { allowedHosts: ["a.example.com"] }, setup: [{ command: "make" }], env: { A: "1" }, storage: "8GiB" };
+    const before = { "AGENT.md": V4_ROOT("nylorun-sandbox"), "runtime.json": JSON.stringify(runtime) };
+    const after = migrated(before, 4, true);
+    expect(compile(after).manifest).toEqual(compile(before).manifest);
+    const stops = folderPluginEdit({ agentMd: before["AGENT.md"], runtimeJson: JSON.stringify({ ...runtime, lifecycle: { idle: "5m" } }), format: 4, computer: true });
+    expect(stops).toEqual({ ok: false, reason: expect.stringContaining("lifecycle") });
   });
 
   it("declares what an agent-folder/1 folder gets by default, and lists its vendored plugins", () => {

@@ -111,7 +111,8 @@ The commands act on the project's local Tenant, or on the Runtime that
 support/
 ├── AGENT.md              required: frontmatter, and the instructions as its body
 ├── instructions/*.md     more instructions, after the body
-├── runtime.json          the runtime section
+├── environment.json      the agent's computer: image, network, setup, keys (agent plugins)
+├── runtime.json          the runtime section (agent-folder/1 to 4)
 ├── mcp.json              remote MCP servers, in Agent Plugins syntax
 ├── skills/<name>/        one Agent Skill per folder, with its SKILL.md
 ├── files/**              files copied under /workspace on a pod's new disk
@@ -155,7 +156,8 @@ and its subagents. Every format compiles to the same agent manifest v8.
 | Agent plugin (`agent-plugin/1`) | The Runtime's plugins, listed with the vendored plugins under `plugins:`. Compiles to agent manifest v9. | Files, as in `agent-folder/4`. See [Agent plugin folders](#agent-plugin-folders). |
 
 `format` takes `agent-folder/1` to `agent-folder/4`, or `1` to `4`. An agent
-plugin folder names no `format`: its root `plugin.json` makes it one.
+plugin folder names no `format`: its `environment.json`, or a root
+`plugin.json`, makes it one.
 `nylorun migrate folder <dir> --to 2|3|4|plugin` moves a folder to a later
 format in place; see [Convert](#convert).
 
@@ -722,8 +724,8 @@ compiler leaves it out of the manifest. Each kind of file has a JSON Schema
 | `runtime.json`                             | [`/schemas/agent-folder/v1/runtime.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/runtime.3.json), or [`/schemas/runtime-manifest/v1.3.json`](https://docs.nylorun.com/schemas/runtime-manifest/v1.3.json) |
 | `mcp.json`                                 | [`/schemas/agent-folder/v1/mcp.json`](https://docs.nylorun.com/schemas/agent-folder/v1/mcp.json), or Agent Plugins' `mcp.schema.json`                                                                                  |
 | `flow.json`                                | [`/schemas/agent-folder/v1/flow.json`](https://docs.nylorun.com/schemas/agent-folder/v1/flow.json)                                                                                                                     |
-| An agent plugin's `AGENT.md` frontmatter   | [`/schemas/agent-folder/v1/agent-plugin-md.2.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.2.json)                                                                                             |
-| An agent plugin's `runtime.json`           | [`/schemas/agent-folder/v1/agent-plugin-runtime.2.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-runtime.2.json)                                                                                     |
+| An agent plugin's `AGENT.md` frontmatter   | [`/schemas/agent-folder/v1/agent-plugin-md.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.3.json)                                                                                             |
+| `environment.json`                         | [`/schemas/agent-folder/v1/environment.json`](https://docs.nylorun.com/schemas/agent-folder/v1/environment.json) |
 
 A Markdown file takes no `$schema`: the frontmatter schemas are for an editor
 that checks YAML frontmatter. A `$schema` that names another kind of file, or
@@ -990,9 +992,9 @@ uses it.
 
 ## Agent plugin folders
 
-An agent plugin folder is an agent written as an Agent Plugin: a folder with
-`plugin.json` at its root, named as the agent is, and an `AGENT.md` with no
-`format`. It compiles to [agent manifest v9](#agent-manifest-v9) (compiler
+An agent plugin folder is an agent written as an Agent Plugin: a folder whose
+`AGENT.md` has no `format`, with an [`environment.json`](#environmentjson), or a
+`plugin.json` named as the agent is, at its root. It compiles to [agent manifest v9](#agent-manifest-v9) (compiler
 `agent-plugin/1`), which the Runtime keeps as published and lowers to the v8
 manifest it runs. Publishing one needs the Host feature `agent-manifest-v9`.
 
@@ -1014,17 +1016,17 @@ model: anthropic/claude-sonnet-4-5
 plugins:
   - nylorun-sandbox: { tools: [read, grep, glob] }
   - nylorun-plan
+harness: { toolSearch: true, loop: { compaction: { threshold: 60000 } } }
 ---
 Sort the support inbox in /workspace/inbox. Label each message as billing,
 bug or question, and write the labels to /workspace/labels.csv.
 ```
 
-<!-- doc-test: folder inbox runtime.json -->
-```json title="inbox/runtime.json"
+<!-- doc-test: folder inbox environment.json -->
+```json title="inbox/environment.json"
 {
-  "kind": "pod",
-  "network": { "allowedHosts": [] },
-  "harness": { "toolSearch": true, "loop": { "compaction": { "threshold": 60000 } } }
+  "network": { "access": "limited", "allowedHosts": ["mail.example.com"] },
+  "setup": "mkdir -p inbox"
 }
 ```
 
@@ -1034,8 +1036,8 @@ inbox: ok, agent manifest inbox (3 files, agent-plugin/1)
 ```
 
 Its `AGENT.md` takes `name`, `description`, `model`, `effort`, `metadata`,
-`outputSchema`, `mcpServers`, `skills`, `tools`, `disallowedTools` and
-`plugins`. Each entry of `plugins` is one of:
+`outputSchema`, `mcpServers`, `skills`, `tools`, `disallowedTools`, `plugins`,
+`harness` (`id`, `loop`, `toolSearch`, `programmaticTools`) and `roles`. Each entry of `plugins` is one of:
 
 * a Runtime plugin's name, `nylorun-plan`, with all its tools on;
 * a Runtime plugin with the tools it leaves on, `nylorun-sandbox: { tools: [read, grep] }`;
@@ -1043,17 +1045,58 @@ Its `AGENT.md` takes `name`, `description`, `model`, `effort`, `metadata`,
   must be listed (`plugin_unlisted`), and a name that is neither is
   `plugin_unknown`.
 
-`runtime.json` is the agent's Runtime Configuration: the runtime section, plus
-`harness` (`id`, `loop`, `toolSearch`, `outputs`) and `roles`. Subagents are
-files, `agents/<id>.md`, and `skills/`, `mcp.json` and `plugins/` are their
+Subagents are files, `agents/<id>.md`, and `skills/`, `mcp.json` and `plugins/` are their
 library, as in `agent-folder/4`.
 
-`format`, `harness`, `loop`, `memory`, `engine`, `roles`, `inputSchema` and
+`format`, `loop`, `memory`, `engine`, `inputSchema` and
 `mcpServers.nylorun` in `AGENT.md` are refused (`plugin_key_moved`), each
 naming where it went. A `plugin.json` that is not a JSON object is
 `plugin_json_invalid`, and one whose `name` is not `AGENT.md`'s is
 `name_mismatch`. `nylorun-memory` and `nylorun-triggers` compile, and the
 publish is refused (`builtin_unavailable`): not in this release.
+
+### environment.json
+
+The computer the agent needs, once, in its folder. Wherever the agent runs, the
+Runtime there builds this computer, or stops and names what it can't meet.
+
+<!-- doc-test: folder qa AGENT.md -->
+```markdown title="qa/AGENT.md"
+---
+name: qa
+description: Tests a web app in a browser.
+---
+Test the app at the address you are given.
+```
+
+<!-- doc-test: folder qa environment.json -->
+```json title="qa/environment.json"
+{
+  "$schema": "https://docs.nylorun.com/schemas/agent-folder/v1/environment.json",
+  "image": "ghcr.io/nylorun/computer-browser:1",
+  "network": { "access": "limited", "allowedHosts": ["staging.example.com"] },
+  "setup": "mkdir -p reports",
+  "env": { "REPORT_MODE": "daily" },
+  "credentials": [{ "name": "STAGING_KEY", "hosts": ["staging.example.com"] }],
+  "resources": { "cpus": 2, "memory": "4GiB", "disk": "10GiB" }
+}
+```
+
+| Key           | What it is                                                                                                   | Left out                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------- |
+| `image`       | The Linux image the computer starts from.                                                                    | The Runtime's default image   |
+| `network`     | `access`: `off`, `limited` (only `allowedHosts`, such as `*.example.com`) or `open`.                          | No site                       |
+| `setup`       | A shell script run once on a new computer, in `/workspace`, before the agent's first command.                 | None                          |
+| `env`         | Plain variables every command gets. Never a secret.                                                          | None                          |
+| `credentials` | The keys its commands use: `name`, the variable; `hosts`, where the key may be sent. Never a value.          | None                          |
+| `resources`   | `cpus`, `memory` and `disk`.                                                                                 | The Runtime's defaults        |
+
+A command sees a placeholder in the variable. The value is added only to a
+request to one of the credential's `hosts`.
+
+`environment.json` replaces `runtime.json` in an agent plugin folder, which
+refuses the old file (`runtime_json_replaced`). How a computer is run, such as
+when an idle one stops, is the Runtime's setting and not the folder's.
 
 ## .nyloignore
 
@@ -1290,6 +1333,7 @@ one.
 | `nested_refused`, `subagent_depth`, `credential_unsupported`                                           | What a subagent or a flow's agent does not take. See [Subagent folders](#subagent-folders).                                                                                                 |
 | `subagent_folder`, `subagent_file`, `library_unknown`                                                  | A folder under `agents/` in `agent-folder/4`, a subagent file in an older format, or a narrowing name the library doesn't hold. See [Subagent files](#subagent-files).                      |
 | `plugin_invalid`, `plugin_duplicate`                                                                   | A vendored plugin without a valid `plugin.json`, or a skill or server name the agent already has. See [Plugins](#plugins).                                                                  |
+| `runtime_json_replaced`                                                                                | An agent plugin folder with a `runtime.json`. See [environment.json](#environmentjson). |
 | `plugin_key_moved`, `plugin_unlisted`, `plugin_json_invalid`, `plugin_document`                        | An agent plugin folder's key that moved, a vendored plugin `plugins:` does not list, a bad root `plugin.json`, or a document that does not lower. See [Agent plugin folders](#agent-plugin-folders). |
 | `not_supported`                                                                                        | An unresolved `extends`: resolve it before uploading. See [extends](#extends).                                                                                                              |
 | `limit_exceeded`                                                                                       | Over a [limit](#limits).                                                                                                                                                                    |
@@ -1481,8 +1525,10 @@ turns off the tools it didn't have, and checks that every agent keeps the same
 tools and features; then rename the tools your instructions name, such as
 `update_plan` to `nylorun__update_plan`. `--to 4` turns each subagent folder
 into a file that lists exactly what it had, and moves what it held into the
-library. `--to plugin` adds `plugin.json` and makes the folder an
-[agent plugin](#agent-plugin-folders); it stops on a flow and on subagent
+library. `--to plugin` adds `plugin.json`, turns `runtime.json` into
+[`environment.json`](#environmentjson), and makes the folder an
+[agent plugin](#agent-plugin-folders); it stops on what `runtime.json` sets that
+is not the computer, and on a flow and on subagent
 folders (move them to `agent-folder/4` first).
 
 In code, `folderOfManifest(manifest)` from `@nylorun/agents` is the converter

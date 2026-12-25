@@ -186,7 +186,9 @@ describe("nylorun migrate folder --to plugin", () => {
     const agent = await readFile(join(root, "AGENT.md"), "utf8");
     expect(agent).not.toContain("format:");
     expect(agent).toContain("nylorun-sandbox: { tools: [ read, write, edit, grep, glob ] }");
-    expect(JSON.parse(await readFile(join(root, "runtime.json"), "utf8"))).toEqual({ kind: "pod", harness: { loop: { compaction: { threshold: 40000 } } } });
+    expect(agent).toContain("threshold: 40000");
+    expect(JSON.parse(await readFile(join(root, "environment.json"), "utf8"))).toEqual({});
+    await expect(readFile(join(root, "runtime.json"), "utf8")).rejects.toThrow(/ENOENT/);
     expect(await checkCommand(deps, ["helper"])).toBe(0);
     expect(deps.lines.at(-1)).toContain("agent-plugin/1");
     expect(await migrateCommand(deps, ["folder", "helper", "--to", "plugin"])).toBe(0);

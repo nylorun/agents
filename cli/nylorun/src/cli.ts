@@ -39,7 +39,7 @@ Agents:
   migrate folder <dir> --to 3         make an agent-folder/2 folder agent-folder/3, declaring
                                       its Runtime features as plugins (plugins: [nylorun-...])
   migrate folder <dir> --to plugin    make an agent folder an agent plugin (plugin.json, agent
-                                      manifest v9), its harness settings in runtime.json
+                                      manifest v9), its computer in environment.json
   migrate pod [<dir|file>]            rewrite runtime kind virtual (removed) to pod in the JSON
                                       files under it, naming code to change by hand
   export --folder <name>[@<version>] [--out <dir>]

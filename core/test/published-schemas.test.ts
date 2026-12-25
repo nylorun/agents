@@ -43,17 +43,19 @@ const PINNED: Record<string, string> = {
   "https://docs.nylorun.com/schemas/agent-folder/v1/flow.json": "eb30c5bce859a38c6184b7aa36c7c4dc1ee1806f1d2a5fde423986bfb9261362",
   "https://docs.nylorun.com/schemas/harness-manifest/v1.6.json": "c134dde982bec2702ea66466bb4079c8ea64ee5dbf4d6cf3391544d5f5dc3a6e",
   "https://docs.nylorun.com/schemas/agent-manifest/v8.6.json": "4c7055e32def549bd9512f65f4ff235ccb037afbe2c74951114242c50a582fe7",
-  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.2.json": "fb3520ecbb85e3dcf2e137b3e58a111b61334100f9c49f8844104642eb583fa6",
   "https://docs.nylorun.com/schemas/harness-api/v6.3.json": "7735c4e66699c8db7e8b5fa42f53deb7aa2b937f60cb4a6bec7939372a433259",
   "https://docs.nylorun.com/schemas/agent-manifest/v8.12.json": "be93b173bb6c2a316afb905e557c916fe7245d93fb49efd6c1b52fa28294a28b",
   "https://docs.nylorun.com/schemas/harness-manifest/v1.11.json": "2c87f986c17cefdf0114d5c84517f654024ef364403b05af665d56ab4c1ab658",
   "https://docs.nylorun.com/schemas/agent-manifest/v9.5.json": "2cad5a2f62c85bd5a570245f90137f1ae9488fedce49c9c7efbd01f6e73ba816",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.9.json": "1e6a848ecc3dd3afb645d1e1201874d9672933f3b6e7decea80c1978b3eaea3d",
-  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-runtime.2.json": "2a43bdc63447b1267207a813b6efeb9f814707954c26742151471b990dac54c1",
+  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.3.json": "55da41854122af63ec89e1a3eff12b69932b09057ac891e2f4e1a06727f69a98",
+  "https://docs.nylorun.com/schemas/agent-folder/v1/environment.json": "4ccdb502c01ef596529c2a0d20c0510733bc4feb419758d4c4350b5c99ba6c6b",
 };
 
 /** `$id`s published before and no longer built: never published again, with any content. */
 const RETIRED = [
+  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.2.json",
+  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-runtime.2.json",
   "https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json",
   "https://docs.nylorun.com/schemas/agent-folder/v1/runtime.2.json",
   "https://docs.nylorun.com/schemas/agent-manifest/v8.11.json",

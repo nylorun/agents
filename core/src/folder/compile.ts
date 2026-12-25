@@ -73,6 +73,7 @@ import { DELEGATE_NAME_PATTERN } from "../definition/delegate.js";
 import { sectionGapsAt } from "../definition/sections.js";
 import { DEFAULT_HARNESS } from "../utils/harness-id.js";
 import { SKILL_ENTRY, skillFilePathIssue } from "../utils/definition-files.js";
+import { ENVIRONMENT_FILE } from "./environment.js";
 import { parseMarkdown } from "./frontmatter.js";
 import { parseJson, pointerOf, type Located, type Position } from "./json.js";
 import { jsonSchemaIssues } from "./json-schema.js";
@@ -188,9 +189,6 @@ export const SCHEMA_URLS = {
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json",
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.1.json",
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.json",
-    `${FOLDER_SCHEMAS}agent-plugin-runtime.2.json`,
-    `${FOLDER_SCHEMAS}agent-plugin-runtime.1.json`,
-    `${FOLDER_SCHEMAS}agent-plugin-runtime.json`,
   ],
   tool: [`${FOLDER_SCHEMAS}tool.json`],
   mcp: [`${FOLDER_SCHEMAS}mcp.json`, AGENT_PLUGINS_MCP_SCHEMA],
@@ -342,7 +340,8 @@ export function folderTextPaths(entries: readonly AgentFolderEntry[]): string[] 
       kind.kind === "subagent_flow" ||
       (kind.kind === "skill" && entry.path.split("/").length === 3 && entry.path.endsWith(`/${SKILL_ENTRY}`)) ||
       // An agent plugin's manifest (`agent-plugin.ts`).
-      entry.path === PLUGIN_MANIFEST_FILE;
+      entry.path === PLUGIN_MANIFEST_FILE ||
+      entry.path === ENVIRONMENT_FILE;
     if (textual) paths.push(entry.path);
   }
   paths.push(...nestedTextPaths(entries, folderTextPaths));
@@ -909,11 +908,6 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
       if ("extends" in value)
         error("not_supported", "resolve extends before uploading: nylorun apply and packFolder send runtime.json merged with the file it names", RUNTIME_FILE, ["extends"], { key: true });
       const { $schema: _, extends: __, ...rest } = value;
-      // An agent plugin's Runtime Configuration: its harness and roles are AGENT.md's keys in format 4.
-      if (plugin) {
-        delete rest.harness;
-        delete rest.roles;
-      }
       runtime = rest;
       origins.push([["runtime"], { file: RUNTIME_FILE, path: [] }]);
       if (v3 && !scope && rest.selfWake !== undefined)

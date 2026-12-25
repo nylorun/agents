@@ -26,5 +26,6 @@ export { AGENT_FOLDER_V3, isFolderV3 } from "./v3.js";
 export { folderV3Edit, type FolderV3Edit } from "./migrate-v3.js";
 export { AGENT_FOLDER_V4, isFolderV4 } from "./subagent-files.js";
 export { folderV4Plan, type FolderV4Input, type FolderV4Plan } from "./migrate-v4.js";
+export { AgentEnvironmentSchema, ENVIRONMENT_FILE, runtimeOfEnvironment, type AgentEnvironment } from "./environment.js";
 export { AGENT_PLUGIN_FORMAT, PLUGIN_MANIFEST_FILE, folderIsPlugin } from "./agent-plugin.js";
 export { folderPluginEdit, type FolderPluginEdit } from "./migrate-plugin.js";

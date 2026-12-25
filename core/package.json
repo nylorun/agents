@@ -91,7 +91,7 @@
     "./schemas/agent-folder-mcp.json": "./dist/schemas/agent-folder/mcp.schema.json",
     "./schemas/agent-folder-flow.json": "./dist/schemas/agent-folder/flow.schema.json",
     "./schemas/agent-folder-agent-plugin-md.json": "./dist/schemas/agent-folder/agent-plugin-md.schema.json",
-    "./schemas/agent-folder-agent-plugin-runtime.json": "./dist/schemas/agent-folder/agent-plugin-runtime.schema.json"
+    "./schemas/agent-folder-environment.json": "./dist/schemas/agent-folder/environment.schema.json"
   },
   "peerDependencies": {
     "zod": "^4.6.7"
