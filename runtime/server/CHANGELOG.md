@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.88.0-beta
+
+### Minor Changes
+
+- c7ba67b: `@nylorun/runtime/shared/*` is the code every Runtime runs: model calls, MCP servers, tool rules and the sandbox tools. It needs only Core and the harness.
+
 ## 0.87.1-beta
 
 ### Patch Changes
