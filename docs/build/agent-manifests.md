@@ -58,7 +58,7 @@ Wrote agents/hello/: AGENT.md, mcp.json, README.md.
 Wrote .gitattributes (* text=auto eol=lf), so a Windows checkout keeps LF line endings.
 Added .nylorun/credentials.json to .gitignore.
 Mapped the agent folder files to their JSON Schemas in .vscode/settings.json.
-Next: nylorun check agents/hello, then nylorun apply agents/hello to publish it, then nylorun chat hello.
+Next: nylorun run agents/hello "<instruction>" to run it on this computer. To publish it: nylorun check agents/hello, then nylorun apply agents/hello, then nylorun chat hello.
 ```
 
 `check` and `apply` take a folder that holds `AGENT.md`, or a folder of such

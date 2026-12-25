@@ -3,7 +3,7 @@
  * and holds a call for a person's answer. The harness is the one the server Runtime runs.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { HARNESS_API_VERSION, HARNESS_LIMIT_DEFAULTS, HarnessApiError, memoryChannels, type ParamsOf } from "@nylorun/core/harness-api";
 import type { SandboxToolName } from "@nylorun/core/define";
@@ -291,8 +291,10 @@ export async function startRuntime(options: RuntimeOptions) {
       if (!name) throw new LocalError(400, "No model: name one in AGENT.md (model: <provider>/<model>), or set NYLORUN_MODEL in .env");
       modelOf(name, keys);
       const id = randomUUID();
-      const place = workspace ? resolve(workspace) : join(options.folder, id);
-      await mkdir(place, { recursive: true });
+      const given = workspace ? resolve(workspace) : join(options.folder, id);
+      await mkdir(given, { recursive: true });
+      // A virtual machine refuses a folder reached through a link, such as a Mac's /tmp.
+      const place = await realpath(given);
       const log = store.session(id);
       const { manifest, environment, headers } = agent;
       await log.append(
