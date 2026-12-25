@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Kettle shop</title>
+<h1>Kettle shop</h1>
+<p>Steel kettle, $40 each. Orders of 3 or more get 10% off. Shipping is $5, and free from $100.</p>
+<form>
+  <label>Quantity <input name="quantity" type="number" min="1" value="1"></label>
+  <button>Update total</button>
+</form>
+<p>Items: <output id="items"></output></p>
+<p>Shipping: <output id="shipping"></output></p>
+<p>Total: <output id="total"></output></p>
+<script>
+  const form = document.querySelector("form");
+  const show = (id, value) => (document.getElementById(id).textContent = `$${value.toFixed(2)}`);
+  function update() {
+    const quantity = Number(form.quantity.value);
+    const items = quantity * 40 * (quantity >= 3 ? 0.9 : 1);
+    const shipping = items >= 100 ? 0 : 5;
+    show("items", items);
+    show("shipping", shipping);
+    show("total", items + shipping);
+  }
+  form.addEventListener("submit", (event) => (event.preventDefault(), update()));
+  update();
+</script>
+</html>

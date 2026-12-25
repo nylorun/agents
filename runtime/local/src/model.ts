@@ -21,7 +21,7 @@ const CUSTOM = "custom";
 export function modelOf(name: string, keys: Keys): HostModelSecret {
   const slash = name.indexOf("/");
   const [provider, model] = [name.slice(0, slash), name.slice(slash + 1)];
-  if (slash < 1 || !model) throw new LocalError(400, `The model ${JSON.stringify(name)} is not <provider>/<model>, such as anthropic/claude-sonnet-5-6`);
+  if (slash < 1 || !model) throw new LocalError(400, `The model ${JSON.stringify(name)} is not <provider>/<model>, such as anthropic/claude-sonnet-5-5`);
   if (provider === CUSTOM) {
     const baseUrl = keys.NYLORUN_MODEL_URL;
     if (!baseUrl) throw new LocalError(400, `The model ${name} needs NYLORUN_MODEL_URL, the address of its OpenAI-compatible server`);
@@ -43,6 +43,7 @@ export function modelOf(name: string, keys: Keys): HostModelSecret {
 
 /** The variable a provider's key is read from, for the message that asks for it. */
 function envNameOf(provider: string): string {
+  if (provider === CUSTOM) return "NYLORUN_MODEL_KEY";
   // Asked with every name set, the registry answers with the ones it reads.
   const every = new Proxy({} as Record<string, string>, { get: () => "set" });
   return findEnvKeys(provider, every)?.at(-1) ?? `the key of ${provider}`;
@@ -69,6 +70,7 @@ export function modelCaller(files: Files, keys: Keys) {
   return (name: string, call: Parameters<ReturnType<typeof piModel>>[0], context: Parameters<ReturnType<typeof piModel>>[1]) =>
     piModel({
       readHostModel: () => modelOf(name, keys),
+      keyHint: `Check ${envNameOf(name.slice(0, name.indexOf("/")))}.`,
       files: async (reference) => {
         const file = mediaReferenceOf(reference);
         if (!file) throw new FileUnavailableError("Expected a file reference.");

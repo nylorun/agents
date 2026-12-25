@@ -6,3 +6,5 @@ coverage/
 .tmp/
 .cursor/
 .claude/
+__pycache__/
+*.egg-info/

@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - runtime/local/**
+      - integrations/harbor/**
       - harness/src/**
       - core/src/harness-api/**
       - runtime/server/src/mcp/**
@@ -79,6 +80,13 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/nylorun-log-${{ matrix.target }}"
           NYLORUN_LOG_PROGRAM="$RUNNER_TEMP/nylorun-log-${{ matrix.target }}" npm test --workspace @nylorun/local
+
+  harbor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: pipx run uv==0.13.13 run --no-project --python 3.13 --with ./integrations/harbor --with pytest pytest integrations/harbor/tests
 
   release:
     needs: test

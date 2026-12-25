@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Join the list</title>
+<h1>Join the list</h1>
+<form>
+  <label>Email <input name="email" type="text"></label>
+  <button>Join</button>
+</form>
+<p role="status"></p>
+<script>
+  document.querySelector("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const status = document.querySelector("[role=status]");
+    const email = event.target.email.value;
+    if (!email.includes("@")) return (status.textContent = "Enter an email address.");
+    status.textContent = "Joining...";
+    const answer = await fetch("/api/join", { method: "POST", body: JSON.stringify({ email }) });
+    if (!answer.ok) throw new Error(`join failed: ${answer.status}`);
+    status.textContent = "You are on the list.";
+  });
+</script>
+</html>
