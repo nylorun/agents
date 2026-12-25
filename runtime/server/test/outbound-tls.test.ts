@@ -12,8 +12,8 @@ import type { AddressInfo } from "node:net";
 import tls from "node:tls";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createCertificateAuthority, issueLeafCertificate, leafKeyPair } from "../src/keys/x509.js";
-import { guardedFetch } from "../src/tenant/outbound.js";
-import { applyTlsProfile, COMPATIBLE_TLS } from "../src/tls-profile.js";
+import { guardedFetch } from "../src/shared/outbound.js";
+import { applyTlsProfile, COMPATIBLE_TLS } from "../src/shared/tls-profile.js";
 import { DEFAULT_HOST_TUNING, hostTuningOf, useHostTuning } from "../src/tuning.js";
 
 const NODE_DEFAULTS = {

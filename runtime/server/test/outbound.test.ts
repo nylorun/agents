@@ -1,10 +1,10 @@
 /**
- * The Runtime's requests to developer URLs (`tenant/outbound.ts`): the Host's address policy,
+ * The Runtime's requests to developer URLs (`shared/outbound.ts`): the Host's address policy,
  * no redirects, a bounded answer, and whether a failed request reached the URL.
  */
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { guardedFetch, isPrivateAddress, OutboundFailed, OutboundRefused, refusal } from "../src/tenant/outbound.js";
+import { guardedFetch, isPrivateAddress, OutboundFailed, OutboundRefused, refusal } from "../src/shared/outbound.js";
 
 /** The largest answer read: the Runtime limit `toolAnswerBytes`. */
 const MAX_RESPONSE = 8 * 1024 * 1024;

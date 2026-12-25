@@ -31,7 +31,7 @@ import { createSecureContext, TLSSocket } from "node:tls";
 import { ENVIRONMENT_SECRET_SENTINEL, KEY_HEADERS } from "@nylorun/core/contracts";
 import type { Logger } from "../tenant/types.js";
 import { hostTuning } from "../tuning.js";
-import { HOP_BY_HOP_HEADERS } from "../vault/headers.js";
+import { HOP_BY_HOP_HEADERS } from "../shared/credentials/headers.js";
 import { PROVIDER_HEADER_PREFIX, type CredentialProvider } from "./credential-provider.js";
 import type { CredentialUsedFacts } from "./credential-missing.js";
 import { tlsFactsOf, type EgressRequestFacts } from "./egress-request.js";

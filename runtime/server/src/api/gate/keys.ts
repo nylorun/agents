@@ -11,7 +11,7 @@ import { isTenantId } from "@nylorun/core/compatibility";
 import { TENANT_HEADER } from "../../gates/contract.js";
 import { HttpError } from "../../tenant/http.js";
 import type { Logger } from "../../tenant/types.js";
-import { VaultError } from "../../vault/error.js";
+import { VaultError } from "../../shared/credentials/error.js";
 import { KEYS_PATH, type KeysAnswer, type KeysError } from "../../keys/contract.js";
 import { hostTuning } from "../../tuning.js";
 import { KEYS_OPERATIONS, type Keys, type KeysOperation } from "../../keys/keys.js";

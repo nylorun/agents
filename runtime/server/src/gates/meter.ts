@@ -18,8 +18,8 @@
  * one place every gate's calls pass, in the gates service and in process alike.
  */
 import { randomUUID } from "node:crypto";
-import { failure } from "../model/classify.js";
-import { attemptFacts } from "../model/retry.js";
+import { failure } from "../shared/model/classify.js";
+import { attemptFacts } from "../shared/model/retry.js";
 import { promptParts } from "./prompt-parts.js";
 import { delegatesOf, type AgentManifest } from "@nylorun/core/define";
 import type { Session } from "../tenant/context.js";

@@ -77,7 +77,7 @@ import {
   sectionGaps,
   type RemovedBuiltinRefusal,
 } from "@nylorun/core/define";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import type { AgentManifestRow, AgentManifestSourceRecord, Tx } from "../store/types.js";
 import { resolveRecipe, type RecipeRequest } from "../sandbox/resolve.js";
 import { declaredSandboxes } from "../sandbox/share.js";

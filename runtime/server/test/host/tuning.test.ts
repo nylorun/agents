@@ -27,9 +27,9 @@ import { createInflightCalls } from "../../src/gates/inflight.js";
 import { podSpecOf } from "../../src/sandbox/pods/spec.js";
 import { decide } from "../../src/sandbox/pods/lifecycle.js";
 import { silentLogger } from "../tenant/support.js";
-import { diagnosticFromError, listMcpTools } from "../../src/mcp/connect.js";
+import { diagnosticFromError, listMcpTools } from "../../src/shared/mcp/connect.js";
 import { memoryMiBOf } from "../../src/sandbox/policy.js";
-import { scrub } from "../../src/redact.js";
+import { scrub } from "../../src/shared/redact.js";
 
 /** Sets the process's tuning for one test; `afterEach` puts the defaults back. */
 function tune(input: HostTuningInput): void {

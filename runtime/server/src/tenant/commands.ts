@@ -38,7 +38,7 @@ import { createDurableCheckpoint } from "@nylorun/harness/run";
 import { FLOW_REMOVED, isWorkflowManifest, type JsonValue } from "@nylorun/core/define";
 import { commandKey } from "../core/command-key.js";
 import { resolveMessageManifest, turnManifestFor, turnManifestRequestOf } from "../core/turn-manifest.js";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import type { Tx } from "../store/types.js";
 import {
   lockedSession,

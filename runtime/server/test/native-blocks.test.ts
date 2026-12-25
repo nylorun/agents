@@ -10,7 +10,7 @@ import {
   NativeBlocks,
   nativeKindsOf,
   type NativeFile,
-} from "../src/model/native-blocks.js";
+} from "../src/shared/model/native-blocks.js";
 
 const PDF: NativeFile = { kind: "pdf", mediaType: "application/pdf", name: "report.pdf", data: "JVBERi0=" };
 const DOCX: NativeFile = {

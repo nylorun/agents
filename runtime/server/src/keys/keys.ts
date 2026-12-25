@@ -30,7 +30,7 @@ import { previewMcpServer } from "../mcp/preview.js";
 import { testHostModel } from "../gates/model-test.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import type { SessionStore, TenantEventActor } from "../store/types.js";
-import type { OutboundPolicy } from "../tenant/outbound.js";
+import type { OutboundPolicy } from "../shared/outbound.js";
 import { signingKeyView, type SigningKeys } from "../tenant/signing-keys.js";
 import type { SealedSecretCopies, SecretWriteOptions, VaultActor, VaultService } from "../vault/service.js";
 

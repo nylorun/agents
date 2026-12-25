@@ -18,10 +18,10 @@ import {
   unreachable,
   type LiveConnection,
   type McpToolPage,
-} from "../mcp/connect.js";
+} from "../shared/mcp/connect.js";
 import { sessionEgressRecorder, type EgressRequestReport } from "./egress-request.js";
-import { findServer, type McpServerRef } from "../mcp/pool.js";
-import type { OutboundPolicy } from "../tenant/outbound.js";
+import { findServer, type McpServerRef } from "../shared/mcp/pool.js";
+import type { OutboundPolicy } from "../shared/outbound.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import type { Logger } from "../tenant/types.js";
 import type { McpAnswer, McpGateError } from "./tool-contract.js";

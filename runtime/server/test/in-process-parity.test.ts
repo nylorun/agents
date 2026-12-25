@@ -6,8 +6,8 @@
  */
 import { afterEach, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
-import type { LiveConnection, McpClient } from "../src/mcp/connect.js";
-import type { McpServerRef } from "../src/mcp/pool.js";
+import type { LiveConnection, McpClient } from "../src/shared/mcp/connect.js";
+import type { McpServerRef } from "../src/shared/mcp/pool.js";
 import type { ToolGate } from "../src/gates/tool-gate.js";
 import type { ModelProvider } from "../src/core/provider.js";
 import { boot, server, until, view, type Started } from "./host/execution-support.js";

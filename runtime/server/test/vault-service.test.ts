@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PutAgentSecretRequest } from "@nylorun/core/contracts";
 import type { Environment, SessionStore, Tx } from "../src/store/types.js";
-import { VaultError } from "../src/vault/error.js";
+import { VaultError } from "../src/shared/credentials/error.js";
 import { HostModelVault, ModelCredentialUnavailable } from "../src/vault/host-model.js";
 import { useSessionCredentials } from "../src/vault/session-credentials.js";
 import type { SessionCredential, SessionCredentialTarget } from "../src/gates/credential-provider.js";

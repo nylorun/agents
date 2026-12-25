@@ -13,7 +13,7 @@
 import type { AgentRef } from "@nylorun/core/define";
 import type { RuntimeModelAdapter, RuntimeModelCall } from "../contracts.js";
 
-export type { ModelCallSettings } from "../model/pi-model.js";
+export type { ModelCallSettings } from "../shared/model/pi-model.js";
 
 /**
  * One model call, as the loop hands it to the gate. JSON-safe: it crosses the network. Over

@@ -16,7 +16,7 @@ import {
 } from "@nylorun/core/define";
 import type { McpFacts, McpServerRecord, McpSnapshot, McpToolRecord } from "@nylorun/core/harness-api";
 import type { HostEffect } from "@nylorun/harness/run";
-import { recordedCredential } from "../vault/url.js";
+import { recordedCredential } from "../credentials/url.js";
 import type { McpCallCredential } from "./connect.js";
 import { findServer } from "./pool.js";
 

@@ -29,7 +29,7 @@ import {
 } from "@nylorun/core/contracts";
 import { createHash } from "node:crypto";
 import { parseSandboxDuration } from "@nylorun/core/define";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import { contentKey, readManifest } from "../artifacts/folders.js";
 import { contentTypeFor } from "@nylorun/core/contracts";
 import { definitionFileKey } from "../tenant/definition-files.js";

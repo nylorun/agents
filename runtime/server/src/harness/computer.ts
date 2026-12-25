@@ -34,7 +34,7 @@ import { join } from "node:path";
 import { SANDBOX_WORKSPACE } from "@nylorun/core/define";
 import { createHostLogger } from "../host/logger.js";
 import { localBackend } from "../adapters/sandbox/local.js";
-import { SandboxFileTooLargeError, type ExecResult, type SandboxHandle } from "../sandbox/types.js";
+import { SandboxFileTooLargeError, type ExecResult, type SandboxHandle } from "../shared/sandbox/types.js";
 import { DiskPathError, fromWireOp, NOT_A_DISK_OP, runDiskOp, toWireAnswer, wireDiskOpOf } from "../sandbox/disk-fs.js";
 import { TRUST_VARIABLES } from "./pod.js";
 import { RUNTIME_VERSION } from "../version.js";

@@ -3,9 +3,9 @@
  * bytes, which a model can't tell from text.
  */
 import { describe, expect, it } from "vitest";
-import { looksBinary, runSandboxTool } from "../../src/sandbox/tools.js";
+import { looksBinary, runSandboxTool } from "../../src/shared/sandbox/tools.js";
 import { DEFAULT_SANDBOX_TOOL_LIMITS } from "@nylorun/harness";
-import type { SandboxHandle } from "../../src/sandbox/types.js";
+import type { SandboxHandle } from "../../src/shared/sandbox/types.js";
 
 const handleWith = (files: Record<string, string>) =>
   ({

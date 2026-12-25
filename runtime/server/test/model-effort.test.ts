@@ -4,7 +4,7 @@
  */
 import { afterEach, expect, it } from "vitest";
 import { catalogModel, hostModelCatalog } from "../src/model/catalog.js";
-import { effortFor, effortsOf } from "../src/model/effort.js";
+import { effortFor, effortsOf } from "../src/shared/model/effort.js";
 import { DEFAULT_HOST_TUNING, useHostTuning } from "../src/tuning.js";
 
 const model = (provider: string, id: string) => {

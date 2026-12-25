@@ -14,8 +14,8 @@ import type { AbortReason } from "@nylorun/core/harness-api";
 import type { RuntimeModelCall } from "../contracts.js";
 import type { ModelGate } from "../gates/model-gate.js";
 import type { ToolGate } from "../gates/tool-gate.js";
-import { classifyThrown } from "../model/classify.js";
-import { findServer, type McpPool } from "../mcp/pool.js";
+import { classifyThrown } from "../shared/model/classify.js";
+import { findServer, type McpPool } from "../shared/mcp/pool.js";
 import type { SandboxManager } from "../sandbox/manager.js";
 
 /** Where a Tenant's model calls go: its Model Gate. */

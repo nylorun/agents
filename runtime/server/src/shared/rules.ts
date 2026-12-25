@@ -1,6 +1,6 @@
 /** Tool rules: which rule decides a tool call. The Tenant's tool policy and an agent folder's rules are both read by it. */
 import type { ToolInputCondition, ToolRule } from "@nylorun/core/contracts";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "./canonical.js";
 
 /** A call as the policy reads it. */
 export interface PolicyCall {

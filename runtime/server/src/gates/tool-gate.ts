@@ -9,11 +9,11 @@
  * harness's MCP pool opens every server through a gate (`openMcp`), in process too (protocol
  * 15): the vault authorizes a connection only here.
  */
-import { openMcpServer, type LiveConnection } from "../mcp/connect.js";
-import { findServer, type McpServerRef } from "../mcp/pool.js";
+import { openMcpServer, type LiveConnection } from "../shared/mcp/connect.js";
+import { findServer, type McpServerRef } from "../shared/mcp/pool.js";
 import type { AgentManifest } from "@nylorun/core/define";
 import type { RuntimeLimits } from "@nylorun/core/contracts";
-import type { OutboundPolicy } from "../tenant/outbound.js";
+import type { OutboundPolicy } from "../shared/outbound.js";
 import type { Logger } from "../tenant/types.js";
 import type { AuthorizeResult } from "../vault/service.js";
 import type { McpCredentialRequest } from "../vault/sources.js";

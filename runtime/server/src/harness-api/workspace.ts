@@ -25,7 +25,7 @@ import type { SandboxManager, SandboxSessionRef } from "../sandbox/manager.js";
 import { fromWireAnswer, toWireOp, type DiskOp } from "../sandbox/disk-fs.js";
 import { DEFAULT_SANDBOX_IMAGE } from "../sandbox/policy.js";
 import type { SandboxSelectionReport } from "../sandbox/select.js";
-import type { SandboxToolOutcome } from "../sandbox/tools.js";
+import type { SandboxToolOutcome } from "../shared/sandbox/tools.js";
 import type { SessionStore } from "../store/types.js";
 import { fail } from "../tenant/http.js";
 import type { Logger } from "../tenant/types.js";

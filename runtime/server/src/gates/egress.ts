@@ -62,7 +62,7 @@ import type { EgressRunningTurn, AgentEventPayload } from "@nylorun/core/contrac
 import { isSandboxHostPattern } from "@nylorun/core/define";
 import type { EgressTokenVerdict } from "../sandbox/egress-token.js";
 import type { SessionStore } from "../store/types.js";
-import { isPrivateAddress } from "../tenant/outbound.js";
+import { isPrivateAddress } from "../shared/outbound.js";
 import { readSandboxConfig } from "../sandbox/tenant-config.js";
 import { withinCeiling } from "../sandbox/resolve.js";
 import type { CredentialProvider } from "./credential-provider.js";

@@ -10,7 +10,7 @@ import { TENANT_HEADER } from "@nylorun/core/compatibility";
 import { tenantTokenIssuer } from "@nylorun/core/contracts";
 import { MODEL_CALLS_PATH } from "../../src/gates/contract.js";
 import { GateRefusal, type TenantVaults } from "../../src/gates/tenant-vaults.js";
-import { failure } from "../../src/model/classify.js";
+import { failure } from "../../src/shared/model/classify.js";
 import { startGates, type GatesServer } from "../../src/host/gates.js";
 import { KEYS_PATH } from "../../src/keys/contract.js";
 import { httpKeys } from "../../src/keys/client.js";

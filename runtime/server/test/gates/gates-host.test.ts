@@ -13,7 +13,7 @@ import { newArtifactId, newTenantId } from "@nylorun/core/compatibility";
 import { createFsBlobStore, type BlobStore } from "../../src/blob/index.js";
 import { MODEL_CALLS_PATH } from "../../src/gates/contract.js";
 import { GateRefusal, type TenantVaults } from "../../src/gates/tenant-vaults.js";
-import { failure } from "../../src/model/classify.js";
+import { failure } from "../../src/shared/model/classify.js";
 import { startGates, type GatesServer } from "../../src/host/gates.js";
 import { hostTuning } from "../../src/tuning.js";
 import { KEYS_PATH } from "../../src/keys/contract.js";

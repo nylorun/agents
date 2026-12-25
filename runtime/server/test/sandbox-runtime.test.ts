@@ -18,7 +18,7 @@ import { localBackend } from "../src/adapters/sandbox/local.js";
 import { SandboxManager } from "../src/sandbox/manager.js";
 import { memorySandboxRecords } from "../src/sandbox/records.js";
 import { DEFAULT_HOST_TUNING, hostTuningOf, useHostTuning } from "../src/tuning.js";
-import type { SandboxBackend } from "../src/sandbox/types.js";
+import type { SandboxBackend } from "../src/shared/sandbox/types.js";
 import { localComputers, type LocalComputers, type LocalComputersOptions } from "../src/testing/local-computers.js";
 
 const APP = "server-token-value-aaaaaaaa";

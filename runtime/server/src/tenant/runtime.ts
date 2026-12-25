@@ -29,7 +29,7 @@ import { createKekFile, readVaultKek } from "../vault/kek.js";
 import { SIGNING_ALG, SigningKeys } from "./signing-keys.js";
 import { readRuntimeLimits } from "./runtime-limits.js";
 import { VaultService, type AuthorizeResult } from "../vault/service.js";
-import { McpPool } from "../mcp/pool.js";
+import { McpPool } from "../shared/mcp/pool.js";
 import { SandboxManager } from "../sandbox/manager.js";
 import { storeSandboxRecords } from "../sandbox/records.js";
 import { MemoryExecution } from "../execution/memory.js";

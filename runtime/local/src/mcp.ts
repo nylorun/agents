@@ -1,6 +1,6 @@
 /** The agent's MCP servers, each reached with its own key, which the harness never holds. */
-import { openMcpServer } from "../../server/src/mcp/connect.js";
-import { McpPool, findServer, type McpServerRef } from "../../server/src/mcp/pool.js";
+import { openMcpServer } from "../../server/src/shared/mcp/connect.js";
+import { McpPool, findServer, type McpServerRef } from "../../server/src/shared/mcp/pool.js";
 import { RUNTIME_LIMIT_DEFAULTS } from "@nylorun/core/contracts";
 import type { SessionState } from "./log.js";
 import type { Keys } from "./settings.js";

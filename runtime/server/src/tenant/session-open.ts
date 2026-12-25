@@ -25,7 +25,7 @@ import { newSandboxId } from "@nylorun/core/compatibility";
 import { loopManifestOf, removedBuiltinRefusal, runtimeOf } from "@nylorun/core/define";
 import { hashManifest } from "@nylorun/core/compatibility";
 import { FLOW_REMOVED, isWorkflowManifest } from "@nylorun/core/define";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import type { AgentManifestRow, Tx } from "../store/types.js";
 import { sandboxSpecOf } from "../sandbox/resolve.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";

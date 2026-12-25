@@ -21,6 +21,10 @@
       "types": "./dist/node/index.d.ts",
       "import": "./dist/node/index.js"
     },
+    "./shared/*": {
+      "types": "./dist/shared/*.d.ts",
+      "import": "./dist/shared/*.js"
+    },
     "./core": {
       "types": "./dist/core/runtime.d.ts",
       "import": "./dist/core/runtime.js"

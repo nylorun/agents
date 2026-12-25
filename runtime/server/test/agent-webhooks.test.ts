@@ -15,7 +15,7 @@ import { openSession, saveManifest, manifestOf } from "./support/agents.js";
 import { withTestSessionStore } from "./support/store.js";
 import { DEFAULT_HOST_TUNING, hostTuningOf, useHostTuning } from "../src/tuning.js";
 import { ANSWER_BYTES, webhookFailure, webhookRetry } from "../src/tenant/webhooks.js";
-import { OutboundFailed, OutboundRefused } from "../src/tenant/outbound.js";
+import { OutboundFailed, OutboundRefused } from "../src/shared/outbound.js";
 
 const APP = "agent-webhooks-app-key-aaaaaaaaaaaaa";
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "23" };

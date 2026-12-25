@@ -7,7 +7,7 @@
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { HttpError } from "../tenant/http.js";
-import { VaultError } from "../vault/error.js";
+import { VaultError } from "../shared/credentials/error.js";
 import { KEYS_PATH, type KeysAnswer } from "./contract.js";
 import { TENANT_HEADER } from "../gates/contract.js";
 import { KEYS_OPERATIONS, type Keys, type KeysOperation } from "./keys.js";

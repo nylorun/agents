@@ -23,7 +23,7 @@ import {
   type SessionView,
 } from "@nylorun/core/contracts";
 import { parseSandboxDuration } from "@nylorun/core/define";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import { checkComputer, setSandboxComputer } from "./session-sandbox.js";
 import { withSteps } from "../sandbox/steps.js";
 import { runAddedSteps } from "../sandbox/computer.js";

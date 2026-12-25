@@ -9,9 +9,9 @@ import { parseStackConfig } from "./stack-config.js";
 import { runHarness } from "../harness/main.js";
 import { runComputer } from "../harness/computer.js";
 import { hostTuning, useHostTuning } from "../tuning.js";
-import { applyTlsProfile } from "../tls-profile.js";
-import { useHostIdentity } from "../vault/host-identity.js";
-import { useWorkloadToken } from "../vault/workload-token.js";
+import { applyTlsProfile } from "../shared/tls-profile.js";
+import { useHostIdentity } from "../shared/credentials/host-identity.js";
+import { useWorkloadToken } from "../shared/credentials/workload-token.js";
 
 async function start(): Promise<void> {
   const stack = parseStackConfig(process.env, process.argv.slice(2));

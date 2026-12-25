@@ -39,7 +39,7 @@ import type { ToolCalls } from "../../gates/tool-calls.js";
 import type { GateToolCall, JournalCheck } from "../../gates/journal.js";
 import { httpToolRemoved } from "@nylorun/core/define";
 import type { Keys } from "../../keys/keys.js";
-import type { McpServerRef } from "../../mcp/pool.js";
+import type { McpServerRef } from "../../shared/mcp/pool.js";
 import { mountKeysRoutes } from "./keys.js";
 import type { Logger } from "../../tenant/types.js";
 import {
@@ -56,7 +56,7 @@ import {
 import { looksLikeToken } from "../../tenant/jwt.js";
 import type { RunClaims, RunTokenVerdict } from "../../tenant/run-token.js";
 import { adminKeyMatches } from "../../host/http.js";
-import { canonical } from "../../store/canonical.js";
+import { canonical } from "../../shared/canonical.js";
 
 /** How the gateway checks a run token: its signature and claims, then its lease. */
 export interface RunTokenCheck {

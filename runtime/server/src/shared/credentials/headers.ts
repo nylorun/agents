@@ -4,7 +4,7 @@
  * Runtime sets itself, so a credential can never replace them.
  */
 import { VaultError } from "./error.js";
-import { hostTuning } from "../tuning.js";
+import { sharedTuning } from "../tuning.js";
 
 /** Headers the MCP transport owns. */
 const RESERVED_HEADERS = new Set([
@@ -56,7 +56,7 @@ export function credentialSecrets(
 ): string[] {
   const skip = identity?.header.toLowerCase();
   const secrets = new Set<string>();
-  const least = hostTuning().harness.scrubMinChars;
+  const least = sharedTuning().scrubMinChars;
   for (const [name, value] of Object.entries(headers)) {
     if (name.toLowerCase() === skip) continue;
     if (value.length >= least) secrets.add(value);

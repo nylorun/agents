@@ -37,7 +37,7 @@ import {
   type SandboxHandle,
   type SandboxListing,
   wholeBytes,
-} from "../../sandbox/types.js";
+} from "../../shared/sandbox/types.js";
 
 /** What `open` answers: where this computer is, and the ticket for it. */
 export interface ComputerAccess {

@@ -39,8 +39,8 @@ import { checkEntry } from "../record/index.js";
 import { turnManifestOf } from "../tenant/session.js";
 import { takeSteeredMessages } from "../tenant/commands.js";
 import { subagentModelRecordOf } from "../tenant/session-model.js";
-import { isEnabledIn, manifestFor, mcpToolIn } from "../mcp/snapshot.js";
-import { findServer } from "../mcp/pool.js";
+import { isEnabledIn, manifestFor, mcpToolIn } from "../shared/mcp/snapshot.js";
+import { findServer } from "../shared/mcp/pool.js";
 import { httpToolRemoved } from "@nylorun/core/define";
 import { ownedSession, type Lease, type Session, type TenantContext } from "../tenant/context.js";
 import {

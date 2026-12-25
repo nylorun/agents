@@ -1,4 +1,4 @@
-import { hostTuning } from "./tuning.js";
+import { sharedTuning } from "./tuning.js";
 
 export interface ScrubOptions {
   /**
@@ -16,7 +16,7 @@ export interface ScrubOptions {
  */
 export function scrub(value: unknown, secrets: readonly string[], options: ScrubOptions = {}): unknown {
   // The longest first, so a header value goes whole before the token inside it.
-  const sorted = secrets.filter((secret) => secret.length >= hostTuning().harness.scrubMinChars).sort((a, b) => b.length - a.length);
+  const sorted = secrets.filter((secret) => secret.length >= sharedTuning().scrubMinChars).sort((a, b) => b.length - a.length);
   let replaced = 0;
   const walk = (item: unknown): unknown => {
     if (typeof item === "string") {

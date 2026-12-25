@@ -17,30 +17,30 @@ import type {
   JsonObject,
   PromptContentPart,
   PromptItem,
-  RuntimeModelAdapter,
-  RuntimeModelCandidate,
-} from "../contracts.js";
+  ModelAdapter as RuntimeModelAdapter,
+  ModelCandidate as RuntimeModelCandidate,
+} from "@nylorun/core/define";
 import { RUNTIME_LIMIT_DEFAULTS, type ModelInput, type RuntimeLimits } from "@nylorun/core/contracts";
 import { mediaReferenceOf, type ModelFailureOutcome } from "@nylorun/core/define";
 import {
   FileUnavailableError,
   type FileResolver,
   type ResolvedFile,
-} from "../artifacts/files.js";
+} from "../files.js";
 import { essence, inputLabel, isModelImage, modelInputOf } from "@nylorun/core/contracts";
 import { scrub } from "../redact.js";
-import type { HostModelSecret } from "../vault/service.js";
+import type { HostModelSecret } from "../credentials/types.js";
 import { classifyAssistantError, failure } from "./classify.js";
 import { retryModelCall, type ModelRetry } from "./retry.js";
 import { addedInputsOf, describeModel, selectionOf } from "./descriptor.js";
 import { modelsFor } from "./models.js";
 import { callHeaders, type ModelCaller } from "./call-headers.js";
-import { hostIdentityRefused, VERTEX_ADC_MARKER } from "../vault/host-identity.js";
-import { workloadToken, WorkloadTokenUnavailable } from "../vault/workload-token.js";
+import { hostIdentityRefused, VERTEX_ADC_MARKER } from "../credentials/host-identity.js";
+import { workloadToken, WorkloadTokenUnavailable } from "../credentials/workload-token.js";
 import { NativeBlocks, nativeKindsOf, type NativeFileKind } from "./native-blocks.js";
 import { projectSecrets } from "./settings.js";
 import { effortFor } from "./effort.js";
-import { hostTuning } from "../tuning.js";
+import { sharedTuning } from "../tuning.js";
 
 export interface ModelPreview {
   readonly invocationId: string;
@@ -220,7 +220,7 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
       call: scrub(call, secrets) as JsonValue,
     });
     // The level the model is sent (Host feature `model-effort`); none to a model that doesn't reason.
-    const effort = effortFor(selected, call.model?.controls?.effort, hostTuning().gates);
+    const effort = effortFor(selected, call.model?.controls?.effort, sharedTuning());
     const invocationOptions = {
       temperature: call.model?.controls?.temperature,
       ...(effort === undefined ? {} : { reasoning: effort }),

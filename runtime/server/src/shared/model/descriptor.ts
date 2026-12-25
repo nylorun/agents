@@ -10,13 +10,9 @@ import type { Api, CredentialStore, Model } from "@earendil-works/pi-ai";
 import {
   MODEL_INPUTS,
   type CustomModelSettings,
-  type HostModelView,
   type ModelInput,
-  type SessionModelChoice,
 } from "@nylorun/core/contracts";
 import type { ModelDescriptor } from "@nylorun/core/harness-api";
-import type { SessionStore } from "../store/types.js";
-import { readAddedInputs, usesFixtureModel } from "../tenant/model-setting.js";
 import { capabilitiesOf } from "./capabilities.js";
 import { CUSTOM_MODEL_SETTING_DEFAULTS } from "@nylorun/core/contracts";
 import { modelsFor, type Selection } from "./models.js";
@@ -116,35 +112,4 @@ export function hostModelDescriptor(
     selection.model,
   );
   return found && describeModel(found, addedInputsOf(selection, binding, added));
-}
-
-/**
- * The model the Tenant's turns use now: the fixture model's descriptor when the Tenant uses it,
- * else a session's own model's (`choice`, while its provider is connected), else its active
- * model's; undefined when none is configured (a test's scripted provider, say).
- */
-export async function currentModelDescriptor(
-  ctx: {
-    readonly store: SessionStore;
-    readonly vault: { getHostModel(choice?: SessionModelChoice): Promise<HostModelView> };
-  },
-  choice?: SessionModelChoice,
-): Promise<ModelDescriptor | undefined> {
-  const { fixture, added } = await ctx.store.tx(async (t) => ({
-    fixture: await usesFixtureModel(t),
-    added: await readAddedInputs(t),
-  }));
-  if (fixture) return FIXTURE_DESCRIPTOR;
-  const view = await ctx.vault.getHostModel(choice);
-  return view.configured ? hostModelDescriptor(view, added) : undefined;
-}
-
-/**
- * The context window, in tokens, of the Tenant's model now; without one, or one the catalog does
- * not know, it is assumed small (`CUSTOM_MODEL_SETTING_DEFAULTS`), as for a custom endpoint.
- */
-export async function currentContextWindow(
-  ctx: Parameters<typeof currentModelDescriptor>[0],
-): Promise<number> {
-  return (await currentModelDescriptor(ctx))?.contextWindow ?? CUSTOM_MODEL_SETTING_DEFAULTS.contextWindow;
 }

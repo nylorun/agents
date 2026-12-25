@@ -28,7 +28,7 @@ import { localBackend } from "../../src/adapters/sandbox/local.js";
 import { computerHandler } from "../../src/harness/computer.js";
 import { DISK_MEASURE_COMMAND, signTicket } from "../../src/sandbox/computer.js";
 import { podName } from "../../src/sandbox/pods/name.js";
-import type { ExecRequest, SandboxHandle } from "../../src/sandbox/types.js";
+import type { ExecRequest, SandboxHandle } from "../../src/shared/sandbox/types.js";
 import type { Logger } from "../../src/tenant/types.js";
 import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";

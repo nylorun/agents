@@ -18,7 +18,7 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { ModelFailureOutcome } from "@nylorun/core/define";
-import { failure } from "../model/classify.js";
+import { failure } from "../shared/model/classify.js";
 import {
   MODEL_CALLS_PATH,
   TENANT_HEADER,

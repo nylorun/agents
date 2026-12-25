@@ -16,7 +16,7 @@ import { deleteArtifact, uploadArtifact, type ArtifactAccess } from "../artifact
 import type { TenantContext } from "../tenant/context.js";
 import { fail } from "../tenant/http.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
-import { guardedFetch, OutboundFailed, OutboundRefused, type OutboundPolicy } from "../tenant/outbound.js";
+import { guardedFetch, OutboundFailed, OutboundRefused, type OutboundPolicy } from "../shared/outbound.js";
 
 /** A file sent inline: its name, declared media type and base64 bytes. */
 export interface InlineFile {

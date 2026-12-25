@@ -11,7 +11,7 @@ import {
   type McpToolOutcome,
 } from "./connect.js";
 import type { McpDiagnostic, McpServerRecord, McpSnapshot } from "./snapshot.js";
-import { hostTuning } from "../tuning.js";
+import { sharedTuning } from "../tuning.js";
 
 interface LiveServer {
   readonly serverName: string;
@@ -50,7 +50,7 @@ export class McpPool {
       readonly openRemote: (server: McpServerRef) => Promise<LiveConnection>;
     },
   ) {
-    this.idleMs = options.idleMs ?? hostTuning().harness.mcpIdleMs;
+    this.idleMs = options.idleMs ?? sharedTuning().mcpIdleMs;
     this.now = options.now ?? Date.now;
   }
 

@@ -13,7 +13,7 @@
 import { createHash } from "node:crypto";
 import { parseSandboxDuration } from "@nylorun/core/define";
 import { ENVIRONMENT_SETUP_TIMEOUT_DEFAULT, type SessionSetupStep } from "@nylorun/core/contracts";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import type { Tx } from "../store/types.js";
 import { fileErrors } from "../tenant/agents.js";
 import { fail } from "../tenant/http.js";

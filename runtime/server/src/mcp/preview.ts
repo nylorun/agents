@@ -22,11 +22,11 @@ import {
 } from "@nylorun/core/contracts";
 import { schemaFromJSON, type McpServerManifest } from "@nylorun/core/define";
 import { mcpToolNames } from "@nylorun/harness";
-import { scrubValues } from "../redact.js";
+import { scrubValues } from "../shared/redact.js";
 import { HttpError } from "../tenant/http.js";
-import { guardedFetch, OutboundRefused, type OutboundPolicy } from "../tenant/outbound.js";
-import { VaultError } from "../vault/error.js";
-import { credentialSecrets } from "../vault/headers.js";
+import { guardedFetch, OutboundRefused, type OutboundPolicy } from "../shared/outbound.js";
+import { VaultError } from "../shared/credentials/error.js";
+import { credentialSecrets } from "../shared/credentials/headers.js";
 import type { AuthorizeResult, VaultService } from "../vault/service.js";
 import {
   CredentialRejected,
@@ -36,7 +36,7 @@ import {
   type LiveConnection,
   type McpClient,
   type McpToolPage,
-} from "./connect.js";
+} from "../shared/mcp/connect.js";
 import { MODEL_TOOL_NAME_MAX } from "@nylorun/core/define";
 
 /** Host labels that name a service's role rather than the service. */

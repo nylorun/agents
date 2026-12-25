@@ -13,7 +13,7 @@
 import { isSubject } from "@nylorun/core/contracts";
 import type { CredentialProvider } from "../gates/credential-provider.js";
 import type { AuthorizeResult, VaultService } from "./service.js";
-import { workloadOriginRefused, workloadToken, WorkloadTokenUnavailable } from "./workload-token.js";
+import { workloadOriginRefused, workloadToken, WorkloadTokenUnavailable } from "../shared/credentials/workload-token.js";
 
 /** The session a request is made for: its row, as stored. */
 export interface CredentialSession {

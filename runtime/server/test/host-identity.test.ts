@@ -6,9 +6,9 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseStackConfig, StackConfigError } from "../src/host/stack-config.js";
-import { piModel } from "../src/model/pi-model.js";
+import { piModel } from "../src/shared/model/pi-model.js";
 import type { RuntimeModelCall } from "../src/contracts.js";
-import { hostIdentityEnv, hostIdentityRefused, useHostIdentity } from "../src/vault/host-identity.js";
+import { hostIdentityEnv, hostIdentityRefused, useHostIdentity } from "../src/shared/credentials/host-identity.js";
 
 const call: RuntimeModelCall = {
   sessionId: "test",

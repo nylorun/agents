@@ -30,6 +30,9 @@ const substrates = {
 // already-authorized Tenant and session, never reaches into tenant, engine, API or store code.
 const moduleImports = {
   runtime: [
+    // What every Runtime runs, published as `@nylorun/runtime/shared/*`: it stands on Core and the
+    // harness alone.
+    { dir: "shared", only: true, forbidden: [], except: [] },
     { dir: "reads", forbidden: ["core", "execution", "host", "gates", "api"], forbiddenFiles: ["tenant/advance", "tenant/commands", "tenant/scheduler", "tenant/sessions"], except: [] },
     {
       dir: "streams",
@@ -50,7 +53,7 @@ const moduleImports = {
     {
       dir: "harness",
       forbidden: ["tenant", "store", "record", "keys", "vault", "streams", "execution", "api", "infra"],
-      forbiddenFiles: ["model/pi-"],
+      forbiddenFiles: ["shared/model/pi-"],
       except: [],
     },
   ],
@@ -61,8 +64,8 @@ const moduleImports = {
 const restrictedModules = {
   runtime: [
     {
-      modules: ["model/pi-model.js", "model/models.js"],
-      importers: ["gates", "model", "node", "configuration.ts"],
+      modules: ["shared/model/pi-model.js", "shared/model/models.js"],
+      importers: ["gates", "model", "node", "shared", "configuration.ts"],
     },
     // Reading the host model credential in plaintext: the Model Gate only.
     { modules: ["vault/host-model.js"], importers: ["gates", "vault"] },
@@ -146,7 +149,7 @@ export function checkBoundaries(name) {
           for (const match of source.matchAll(/(?:from\s*|import\s*\()["'](\.\.?\/[^"']+)["']/g)) {
             const target = join(dirname(path), match[1]).slice(join(root, packagePath(name), "src").length + 1);
             const top = target.split(/[\\/]/)[0];
-            if (rule.forbidden.includes(top))
+            if (rule.forbidden.includes(top) || (rule.only && top !== rule.dir))
               throw new Error(`${path} imports ${match[1]}; ${rule.dir}/ must not import ${top}/`);
             const file = target.split(/[\\/]/).join("/");
             const prefix = (rule.forbiddenFiles ?? []).find((item) => file.startsWith(item));

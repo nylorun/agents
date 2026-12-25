@@ -1,7 +1,7 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { scrub } from "../redact.js";
-import { projectSecrets } from "../model/settings.js";
+import { scrub } from "../shared/redact.js";
+import { projectSecrets } from "../shared/model/settings.js";
 
 /** Local JSONL observer. Writes raw engine events beside session durability files. */
 export function jsonlObserver(options: {

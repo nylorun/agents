@@ -2,9 +2,9 @@ import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { modelsFor } from "../src/model/models.js";
+import { modelsFor } from "../src/shared/model/models.js";
 import { ProjectCredentialStore } from "../src/model/auth-store.js";
-import { projectSecrets } from "../src/model/settings.js";
+import { projectSecrets } from "../src/shared/model/settings.js";
 
 const roots: string[] = [];
 async function fixture() {

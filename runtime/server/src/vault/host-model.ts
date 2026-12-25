@@ -13,7 +13,7 @@ import type { SessionStore } from "../store/types.js";
 import type { Session } from "../tenant/context.js";
 import { readAddedInputs } from "../tenant/model-setting.js";
 import { encryptSecret } from "./crypto.js";
-import { VaultError } from "./error.js";
+import { VaultError } from "../shared/credentials/error.js";
 import {
   activeHostCredentialRow,
   hostCredentialRowFor,

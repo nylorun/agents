@@ -23,7 +23,7 @@ import {
   workloadOriginRefused,
   workloadToken,
   WorkloadTokenUnavailable,
-} from "../src/vault/workload-token.js";
+} from "../src/shared/credentials/workload-token.js";
 import { deploy, sessionFor, writeSecret } from "./support/agents.js";
 import { startTestTenant } from "./support/tenant.js";
 

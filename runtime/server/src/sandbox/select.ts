@@ -3,7 +3,7 @@ import type {
   SandboxBackendName,
   SandboxIsolation,
   SandboxProbe,
-} from "./types.js";
+} from "../shared/sandbox/types.js";
 
 /**
  * The backend a SandboxManager runs its sandboxes on: the first of its backends that is

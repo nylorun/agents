@@ -8,9 +8,9 @@ import type { HarnessChannel } from "@nylorun/core/harness-api";
 import type { HarnessPeer } from "../harness-api/server.js";
 import type { HostAuthority } from "../sandbox/join.js";
 import type { SessionStore } from "../store/types.js";
-import type { SandboxBackend } from "../sandbox/types.js";
+import type { SandboxBackend } from "../shared/sandbox/types.js";
 import type { TenantCause } from "./cause.js";
-import type { OutboundPolicy } from "./outbound.js";
+import type { OutboundPolicy } from "../shared/outbound.js";
 import type { TenantWorker } from "./worker.js";
 
 export type TenantMode = "shared" | "ephemeral" | "test";

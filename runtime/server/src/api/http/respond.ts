@@ -6,7 +6,7 @@
 import { SandboxRouteError } from "../../core/sandbox-routes.js";
 import { RecordEntryTooLargeError } from "../../record/index.js";
 import { HttpError, OpaqueAuthError } from "../../tenant/http.js";
-import { VaultError } from "../../vault/error.js";
+import { VaultError } from "../../shared/credentials/error.js";
 
 /** A JSON answer. CORS headers a browser needs are already on the Node response. */
 export function jsonResponse(

@@ -3,15 +3,15 @@
  * API carries them. Which input a file is: `core/test/media-types.test.ts`.
  */
 import { expect, it } from "vitest";
-import { addableInputs, capabilitiesOf, inputsError } from "../src/model/capabilities.js";
+import { addableInputs, capabilitiesOf, inputsError } from "../src/shared/model/capabilities.js";
 import { catalogModel, hostModelCatalog, inputsOfHostModel } from "../src/model/catalog.js";
 import {
   FIXTURE_DESCRIPTOR,
-  currentModelDescriptor,
   describeModel,
   hostModelDescriptor,
   selectionOf,
-} from "../src/model/descriptor.js";
+} from "../src/shared/model/descriptor.js";
+import { currentModelDescriptor } from "../src/model/current.js";
 import { CUSTOM_MODEL_SETTING_DEFAULTS } from "@nylorun/core/contracts";
 
 it("reads the catalog's inputs, and additions only where the API carries them", () => {

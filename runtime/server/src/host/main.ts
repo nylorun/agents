@@ -86,10 +86,10 @@ import { httpSandboxesClient } from "../sandbox/pods/client.js";
 import { createCredentialProvider } from "../gates/credential-provider.js";
 import { retry } from "../retry.js";
 import { hostTuning, useHostTuning } from "../tuning.js";
-import { applyTlsProfile } from "../tls-profile.js";
-import { useHostIdentity } from "../vault/host-identity.js";
+import { applyTlsProfile } from "../shared/tls-profile.js";
+import { useHostIdentity } from "../shared/credentials/host-identity.js";
 import { useSessionCredentials } from "../vault/session-credentials.js";
-import { useWorkloadToken } from "../vault/workload-token.js";
+import { useWorkloadToken } from "../shared/credentials/workload-token.js";
 import { startTelemetry, type StartedTelemetry } from "../telemetry/setup.js";
 
 const nodeRequire = createRequire(import.meta.url);

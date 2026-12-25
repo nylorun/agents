@@ -56,7 +56,7 @@ import {
   runSandboxTool,
   type SandboxToolOutcome,
   type SandboxToolReport,
-} from "./tools.js";
+} from "../shared/sandbox/tools.js";
 import {
   SandboxFileTooLargeError,
   SandboxUnsupportedError,
@@ -65,7 +65,7 @@ import {
   type SandboxHandle,
   type SandboxListing,
   type SandboxSpec,
-} from "./types.js";
+} from "../shared/sandbox/types.js";
 import { hostTuning } from "../tuning.js";
 
 export type { SandboxRecord, SandboxRecords, SandboxState } from "./records.js";

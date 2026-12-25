@@ -10,9 +10,7 @@ on:
       - integrations/harbor/**
       - harness/src/**
       - core/src/harness-api/**
-      - runtime/server/src/mcp/**
-      - runtime/server/src/model/**
-      - runtime/server/src/sandbox/**
+      - runtime/server/src/shared/**
       - .github/workflows/local-runtime.yml
   workflow_dispatch:
 

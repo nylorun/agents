@@ -45,10 +45,11 @@ import {
   type TranscriptUpdate,
 } from "../tenant/history.js";
 import { usesFixtureModel } from "../tenant/model-setting.js";
-import { currentModelDescriptor, FIXTURE_DESCRIPTOR } from "../model/descriptor.js";
+import { currentModelDescriptor } from "../model/current.js";
+import { FIXTURE_DESCRIPTOR } from "../shared/model/descriptor.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { turnManifestOf } from "../tenant/session.js";
-import { mcpFactsOf } from "../mcp/snapshot.js";
+import { mcpFactsOf } from "../shared/mcp/snapshot.js";
 import { runtimeServerFacts, type RuntimeServerTurn } from "@nylorun/core/engine";
 import type { McpFacts } from "@nylorun/core/harness-api";
 import { bulkOutcomes } from "./record.js";

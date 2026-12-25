@@ -9,8 +9,8 @@
  * them and the next call mounts them again.
  */
 import { posix } from "node:path";
-import { helperCommandTimeoutMs, quote } from "./tools.js";
-import type { SandboxFileBytes, SandboxHandle } from "./types.js";
+import { helperCommandTimeoutMs, quote } from "../shared/sandbox/tools.js";
+import type { SandboxFileBytes, SandboxHandle } from "../shared/sandbox/types.js";
 import { hostTuning } from "../tuning.js";
 
 /** A folder's files, by path in it, as `sha256:<hex>`. */
