@@ -6,13 +6,15 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { HARNESS_API_VERSION, HARNESS_LIMIT_DEFAULTS, HarnessApiError, memoryChannels, type ParamsOf } from "@nylorun/core/harness-api";
+import type { ToolRule } from "@nylorun/core/contracts";
 import type { SandboxToolName } from "@nylorun/core/define";
 import { createHarness, type HarnessExecutors, type HarnessRun } from "@nylorun/harness/api";
 import { createDurableCheckpoint } from "@nylorun/harness/run";
 import { prepareMcp } from "../../server/src/harness/executors.js";
 import { mcpFactsOf } from "../../server/src/mcp/snapshot.js";
+import { reasonOf, strictestRule } from "../../server/src/gates/rules.js";
 import { runSandboxTool } from "../../server/src/sandbox/tools.js";
-import { loadAgent } from "./agent.js";
+import { addRule, loadAgent } from "./agent.js";
 import { ComputerError, filesOf, type Computer } from "./computer.js";
 import type { Files } from "./files.js";
 import type { LogEvent, SessionLog, SessionState, Store } from "./log.js";
@@ -34,10 +36,11 @@ export interface RuntimeOptions {
   readonly computer: (session: { id: string; state: SessionState; report: (event: LogEvent) => void }) => SessionComputer;
   readonly removeComputer?: (id: string) => Promise<void>;
   /**
-   * An MCP tool that says it is destructive: `ask` holds the call for an answer; `allow` and
-   * `refuse` answer it, for a run nobody watches.
+   * A tool call that needs a person, by the agent's rules or since its tool says it is
+   * destructive: `ask` holds it for an answer; `allow` and `refuse` answer it, for a run nobody
+   * watches. A call a rule denies never runs.
    */
-  readonly destructive: "ask" | "allow" | "refuse";
+  readonly approvals: "ask" | "allow" | "refuse";
 }
 
 export interface NewSession {
@@ -121,10 +124,15 @@ export async function startRuntime(options: RuntimeOptions) {
     dispatch();
   };
 
-  const mayDestroy = (log: SessionLog, { target, agent }: Effect): boolean =>
-    target?.kind === "mcp" &&
-    log.state.mcp?.servers.find(({ name, agentId }) => name === target.server && agentId === agent?.id)?.tools.find(({ name }) => name === target.tool)?.annotations
-      ?.destructiveHint === true;
+  /** Whether an MCP call runs, asks or is refused: by the agent's strictest rule for it, else by what its tool says of itself. */
+  const decide = ({ state: s }: SessionLog, { target, agent, input }: Effect): { effect: "allow" | "ask" | "deny"; reason?: string } => {
+    if (target?.kind !== "mcp") return { effect: "allow" };
+    const root = s.manifest.id;
+    const rule = strictestRule(s.rules ?? [], { kind: "mcp", server: target.server, tool: target.tool, agent: agent?.id ?? root, ...(agent ? { root } : {}), input });
+    if (rule) return { effect: rule.effect, reason: reasonOf(rule, `${s.agent}'s tool-policy.json`) };
+    const tool = s.mcp?.servers.find(({ name, agentId }) => name === target.server && agentId === agent?.id)?.tools.find(({ name }) => name === target.tool);
+    return { effect: tool?.annotations?.destructiveHint === true ? "ask" : "allow" };
+  };
 
   const intent = async (log: SessionLog, { effect, requestHash }: ParamsOf<"effect.intent">) => {
     const { effectId, kind, toolName, input, target, agent } = effect;
@@ -149,9 +157,11 @@ export async function startRuntime(options: RuntimeOptions) {
     if (known?.answer) return known.answer.approved ? execute() : settle(failure("tool.denied", "A person did not approve this call"));
     if (log.state.asks.some((ask) => ask.effectId === effectId)) return { status: "pending" };
     if (known) return settle(failure("tool.interrupted", "The Runtime stopped during this call. It may have run."));
-    if (!mayDestroy(log, effect) || options.destructive === "allow") return execute();
-    if (options.destructive === "refuse") return settle(failure("tool.denied", "This tool needs a person's approval, and nobody is there to give it"));
-    await record({ type: "interaction.requested", effectId, toolName, ...(target?.kind === "mcp" ? { server: target.server } : {}), input });
+    const { effect: decision, reason } = decide(log, effect);
+    if (decision === "deny") return settle(failure("tool.denied", reason!));
+    if (decision === "allow" || options.approvals === "allow") return execute();
+    if (options.approvals === "refuse") return settle(failure("tool.denied", "This tool needs a person's approval, and nobody is there to give it"));
+    await record({ type: "interaction.requested", effectId, toolName, ...(target?.kind === "mcp" ? { server: target.server, tool: target.tool } : {}), input, ...(reason ? { reason } : {}) });
     return { status: "pending" };
   };
 
@@ -296,9 +306,9 @@ export async function startRuntime(options: RuntimeOptions) {
       // A virtual machine refuses a folder reached through a link, such as a Mac's /tmp.
       const place = await realpath(given);
       const log = store.session(id);
-      const { manifest, environment, headers } = agent;
+      const { manifest, environment, headers, rules, version } = agent;
       await log.append(
-        { type: "session.created", agent: agent.name, folder: resolve(folder), model: name, workspace: place, ports: [...ports], manifest, environment, headers },
+        { type: "session.created", agent: agent.name, folder: resolve(folder), model: name, workspace: place, ports: [...ports], manifest, environment, headers, rules, version },
         { type: "message.user", id: randomUUID(), text: message },
       );
       sessions.set(id, log);
@@ -309,9 +319,14 @@ export async function startRuntime(options: RuntimeOptions) {
       await log.append({ type: "message.user", id: randomUUID(), text });
       await advance(log);
     },
-    async answer(log: SessionLog, effectId: string, approved: boolean) {
-      if (!log.state.asks.some((ask) => ask.effectId === effectId)) throw new LocalError(409, "Nothing is waiting for this answer");
-      await log.append({ type: "interaction.answered", effectId, approved });
+    /** `always` also lets the tool run from now on, by a rule in the agent's folder. */
+    async answer(log: SessionLog, effectId: string, approved: boolean, always = false) {
+      const ask = log.state.asks.find((each) => each.effectId === effectId);
+      if (!ask) throw new LocalError(409, "Nothing is waiting for this answer");
+      const rule: ToolRule | undefined = approved && always ? { effect: "allow", server: ask.server, tool: ask.tool } : undefined;
+      if (rule && ask.reason) throw new LocalError(409, "A rule of the agent asks about this tool: change it in tool-policy.json");
+      if (rule) addRule(log.state.folder, rule);
+      await log.append({ type: "interaction.answered", effectId, approved, ...(rule ? { rule } : {}) });
       await advance(log);
     },
     async cancel(log: SessionLog) {

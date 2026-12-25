@@ -485,7 +485,9 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
       report(
         "warning",
         "tool_policy_file",
-        "This looks like a tool policy, and it is only kept with the source: tool policy is the Tenant's, for every agent, set with nylorun tenant tool-policy put <file> (PUT /v1/tenant/tool-policy)",
+        path === "tool-policy.json"
+          ? "These rules decide the agent's tool calls when it runs on a person's computer (nylorun run, nylorun serve). A server Runtime only keeps them with the source: there tool policy is the Tenant's, for every agent, set with nylorun tenant tool-policy put <file> (PUT /v1/tenant/tool-policy)"
+          : "This looks like a tool policy, and it is only kept with the source: an agent's rules on a person's computer are in tool-policy.json, and a server Runtime's are the Tenant's, set with nylorun tenant tool-policy put <file> (PUT /v1/tenant/tool-policy)",
         path,
       );
     else if (kind === "other") report("note", "file_not_compiled", "Kept with the source; not part of the agent", path);

@@ -23,45 +23,24 @@
  * is refused until the policy names it by `server` and `tool`: a rule never silently stops
  * matching.
  */
-import { ToolPolicySchema, type ToolInputCondition, type ToolPolicy, type ToolRule } from "@nylorun/core/contracts";
+import { ToolPolicySchema, type ToolPolicy, type ToolRule } from "@nylorun/core/contracts";
 import type { AgentManifest } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
 import { mcpToolSettingsIn } from "../mcp/snapshot.js";
-import { canonical } from "../store/canonical.js";
 import type { Tx } from "../store/types.js";
 import type { Session } from "../tenant/context.js";
 import { turnManifestOf } from "../tenant/session.js";
 import { runtimeOperationOf } from "@nylorun/core/engine";
+import { reasonOf, strictestRule, type PolicyCall } from "./rules.js";
+
+export type { PolicyCall } from "./rules.js";
 
 /** The `tenant_settings` key the policy is kept under. */
 export const TOOL_POLICY_SETTING = "tool-policy";
 
-/** A call as the policy reads it. */
-export interface PolicyCall {
-  readonly kind: "mcp" | "runtime";
-  /**
-   * The tool's identity: an MCP tool's own name on its server, a flow stage's key.
-   */
-  readonly tool: string;
-  /** The MCP server's name. */
-  readonly server?: string;
-  /** The agent that calls it: its manifest's id (an agent manifest's name), never an Agent's id. */
-  readonly agent: string;
-  /**
-   * The session's root agent (its loop manifest's id), when `agent` is an agent it uses as a
-   * tool: a rule whose `agent` names the root matches its subagents' calls too.
-   */
-  readonly root?: string;
-  readonly input: unknown;
-  /** The name the model called it by, for display only: no rule matches it. */
-  readonly name?: string;
-}
-
 export type PolicyDecision =
   | { readonly effect: "allow" }
   | { readonly effect: "ask" | "deny"; readonly reason: string };
-
-const STRICTNESS = { allow: 0, ask: 1, deny: 2 } as const;
 
 /** A stored policy this Runtime cannot apply: every call is refused, with `message` as why. */
 export class ToolPolicyUnreadable extends Error {
@@ -142,19 +121,14 @@ export function policyCallOf(s: Pick<Session, "manifest">, request: HostEffect, 
 
 /** Decides `call` by `rules`; `pinnedAsk` adds the ask of a manifest saved before the Tenant's tool policy. */
 export function decide(rules: readonly ToolRule[], call: PolicyCall, pinnedAsk = false): PolicyDecision {
-  let strictest: { effect: "allow" | "ask" | "deny"; reason?: string } | undefined = pinnedAsk
-    ? {
-        effect: "ask",
-        reason: `The agent's manifest asks for approval of '${call.server === undefined ? call.tool : `${call.server} / ${call.tool}`}'`,
-      }
-    : undefined;
-  for (const rule of rules) {
-    if (!matches(rule, call)) continue;
-    if (strictest && STRICTNESS[rule.effect] <= STRICTNESS[strictest.effect]) continue;
-    strictest = { effect: rule.effect, reason: rule.reason ?? describe(rule) };
-  }
-  if (!strictest || strictest.effect === "allow") return { effect: "allow" };
-  return { effect: strictest.effect, reason: strictest.reason! };
+  const rule = strictestRule(rules, call);
+  if (pinnedAsk && rule?.effect !== "deny")
+    return {
+      effect: "ask",
+      reason: `The agent's manifest asks for approval of '${call.server === undefined ? call.tool : `${call.server} / ${call.tool}`}'`,
+    };
+  if (!rule || rule.effect === "allow") return { effect: "allow" };
+  return { effect: rule.effect, reason: reasonOf(rule, "The Tenant's tool policy") };
 }
 
 /**
@@ -166,67 +140,4 @@ export function pinnedApproval(manifest: AgentManifest, request: HostEffect): bo
   if (target?.kind === "mcp")
     return mcpToolSettingsIn(manifest, request.agent?.id, target.server, target.tool).approval === "always";
   return false;
-}
-
-function matches(rule: ToolRule, call: PolicyCall): boolean {
-  if (rule.kind !== undefined && rule.kind !== call.kind) return false;
-  // A runtime operation matches only a rule that names kind `runtime`: rules written for
-  // MCP tools keep their meaning.
-  if (call.kind === "runtime" && rule.kind !== "runtime") return false;
-  if (rule.tool !== undefined && !glob(rule.tool).test(call.tool)) return false;
-  if (rule.server !== undefined && (call.server === undefined || !glob(rule.server).test(call.server))) return false;
-  if (rule.agent !== undefined && !agentMatches(glob(rule.agent), call)) return false;
-  for (const [path, condition] of Object.entries(rule.when ?? {}))
-    if (!holds(condition, fieldOf(call.input, path))) return false;
-  return true;
-}
-
-/**
- * A rule's `agent` matches the agent that calls (an agent used as a tool by its id), and the
- * session's root agent for its subagents' calls: a rule for the agent covers the agents it uses.
- */
-function agentMatches(pattern: RegExp, call: PolicyCall): boolean {
-  return pattern.test(call.agent) || (call.root !== undefined && pattern.test(call.root));
-}
-
-/** A pattern where `*` is any run of characters, matched whole. */
-function glob(pattern: string): RegExp {
-  return new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
-}
-
-/** The value at a dotted `path` of `input`, or undefined. */
-function fieldOf(input: unknown, path: string): unknown {
-  let value = input;
-  for (const key of path.split(".")) {
-    if (!value || typeof value !== "object") return undefined;
-    value = (value as Record<string, unknown>)[key];
-  }
-  return value;
-}
-
-function holds(condition: ToolInputCondition, value: unknown): boolean {
-  if (value === undefined) return false;
-  if (condition.equals !== undefined && canonical(value) !== canonical(condition.equals)) return false;
-  if (condition.in !== undefined && !condition.in.some((item) => canonical(item) === canonical(value))) return false;
-  const number = typeof value === "number" ? value : undefined;
-  if (condition.gt !== undefined && !(number !== undefined && number > condition.gt)) return false;
-  if (condition.gte !== undefined && !(number !== undefined && number >= condition.gte)) return false;
-  if (condition.lt !== undefined && !(number !== undefined && number < condition.lt)) return false;
-  if (condition.lte !== undefined && !(number !== undefined && number <= condition.lte)) return false;
-  if (condition.matches !== undefined && !(typeof value === "string" && new RegExp(condition.matches).test(value)))
-    return false;
-  return true;
-}
-
-/** What a rule with no `reason` says. */
-function describe(rule: ToolRule): string {
-  const what = [
-    rule.tool === undefined ? undefined : `tool '${rule.tool}'`,
-    rule.server === undefined ? undefined : `server '${rule.server}'`,
-    rule.kind === undefined ? undefined : `${rule.kind} tools`,
-    rule.agent === undefined ? undefined : `agent '${rule.agent}'`,
-    rule.when === undefined ? undefined : `input ${Object.keys(rule.when).join(", ")}`,
-  ].filter((part) => part !== undefined);
-  const verb = rule.effect === "deny" ? "refuses" : "asks a person about";
-  return `The Tenant's tool policy ${verb} ${what.length === 0 ? "every tool call" : `calls of ${what.join(", ")}`}`;
 }
