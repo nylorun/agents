@@ -27,12 +27,12 @@
   },
   "devDependencies": {
     "@types/node": "^22.18.0",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
     "nylorun": "file:../cli/nylorun",
     "@nylorun/admin": "file:../sdks/admin",
     "vitest": "^4.1.12",
-    "@ag-ui/client": "1.0.5",
+    "@ag-ui/client": "1.0.7",
     "postgres": "^4.3.0"
   }
 }
