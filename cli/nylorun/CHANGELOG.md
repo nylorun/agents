@@ -1,5 +1,25 @@
 # nylorun
 
+## 0.44.0-beta
+
+### Minor Changes
+
+- 81eded2: An agent run on this computer follows the rules in its folder's `tool-policy.json`: each tool call is allowed, waits for a person or is refused. An approval can be kept for later runs (`always`), and agents and sessions carry a `version`.
+
+### Patch Changes
+
+- Pin core to the tested release.
+- Pin agents to the tested release.
+- Pin admin to the tested release.
+- Pin runtime to the tested release.
+- Pin studio to the tested release.
+- Updated dependencies [81eded2]
+- Updated dependencies
+- Updated dependencies
+  - @nylorun/core@0.79.1-beta
+  - @nylorun/agents@0.52.1-beta
+  - @nylorun/admin@0.27.12-beta
+
 ## 0.43.1-beta
 
 ### Patch Changes
