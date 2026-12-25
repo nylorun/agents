@@ -62,10 +62,17 @@ function instanceOf(kind: AgentFolderSchemaKind, text: string): unknown {
   return parsed.data;
 }
 
+/** The kind of a path in an agent plugin folder, which has its own AGENT.md keys. */
+function pluginKindOf(path: string): AgentFolderSchemaKind | undefined {
+  if (path === "AGENT.md") return "agent-plugin-md";
+  return path === "environment.json" ? "environment" : undefined;
+}
+
 /** Each file of a folder that has a schema, with what its schema finds in it. */
 function validateFolder(files: Readonly<Record<string, string>>) {
+  const plugin = "environment.json" in files;
   return Object.entries(files).flatMap(([path, text]) => {
-    const kind = kindOf(path);
+    const kind = plugin ? pluginKindOf(path) : kindOf(path);
     return kind ? [{ path, kind, errors: schemaErrors(SCHEMAS[kind], instanceOf(kind, text)) }] : [];
   });
 }
@@ -211,7 +218,7 @@ describe("agent folder JSON Schemas", () => {
         checked.add(kind);
       }
     }
-    expect([...checked].sort()).toEqual(["agent-md", "flow", "mcp", "runtime"]);
+    expect([...checked].sort()).toEqual(["agent-md", "agent-plugin-md", "environment", "flow", "mcp", "runtime"]);
   });
 
   it("validate a folder with every key, and a flow with every kind of node, that compile", () => {

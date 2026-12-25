@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "summary", "problems"],
+  "properties": {
+    "verdict": { "type": "string", "enum": ["pass", "fail", "blocked"] },
+    "summary": { "type": "string", "description": "One or two sentences: what was tried and what came of it" },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "steps", "expected", "actual"],
+        "properties": {
+          "title": { "type": "string" },
+          "steps": { "type": "string", "description": "What to do to see it" },
+          "expected": { "type": "string" },
+          "actual": { "type": "string" }
+        }
+      }
+    }
+  }
+}

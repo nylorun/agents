@@ -24,6 +24,7 @@ when changing it. Setup and the contributor loop are in [CONTRIBUTING.md](CONTRI
 | `cli/legacy/` | `@nylorun/cli`: `nylorun` under another name |
 | `charts/` | The Helm chart `nylorun-runtime` |
 | `examples/` | The generated application shell and authored demonstrations (its own npm project and lockfile) |
+| `integrations/harbor/` | `nylorun-harbor` (Python): runs an agent folder as a Harbor agent through `nylorun run --computer stdio`, and the QA agent's tasks. `pytest integrations/harbor/tests` |
 | `scripts/` | Development, validation and release tooling |
 | `docs/` | The user docs (quickstart, `build/`, `run/`, `a2a/`, `deploy/`) and the reference for operators and integrators (`self-hosting/`, `upgrading/`, `reference/`) |
 | `.changeset/` | Pending release notes |

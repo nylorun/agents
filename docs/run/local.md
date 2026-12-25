@@ -8,7 +8,7 @@ You need Node 24, a model provider's key, and a Mac with an Apple chip or Linux 
 ```sh
 npx nylorun@beta init hello
 echo 'ANTHROPIC_API_KEY=...' > .env
-npx nylorun@beta run hello "Write a haiku to haiku.txt" --model anthropic/claude-sonnet-5-6
+npx nylorun@beta run hello "Write a haiku to haiku.txt" --model anthropic/claude-sonnet-5-5
 ```
 
 The first run downloads what it needs once: the program that starts virtual machines (about
@@ -77,6 +77,11 @@ Every request carries the key as `Authorization: Bearer <key>`. Set `NYLORUN_SER
 Sessions are kept in `~/.nylorun/local`. A session whose turn was open when the process stopped goes
 on from its last saved step. A tool call it was in the middle of is reported to the model as
 interrupted, not run again.
+
+## Evaluate an agent
+
+[`nylorun-harbor`](../../integrations/harbor/README.md) runs an agent folder on
+[Harbor](https://www.harborframework.com) tasks, with its commands in each task's container.
 
 ## Settings
 

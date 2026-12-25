@@ -87,6 +87,8 @@ export interface PiModelOptions {
    * their bytes. Model-gate passes one over the Tenant's artifacts (`artifactFiles`).
    */
   readonly files?: FileResolver;
+  /** What to do about a key the provider refuses, in place of the server's own words. */
+  readonly keyHint?: string;
   readonly readHostModel?: () =>
     | HostModelSecret
     | undefined
@@ -327,7 +329,7 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
           outcome.code === "auth"
             ? {
                 ...outcome,
-                message: `${outcome.message} Update the provider credential in Studio's Model Settings, or run nylorun tenant models set.`,
+                message: `${outcome.message} ${options.keyHint ?? "Update the provider credential in Studio's Model Settings, or run nylorun tenant models set."}`,
               }
             : outcome,
         ),

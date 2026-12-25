@@ -1,0 +1,16 @@
+schema_version = "1.4"
+
+[task]
+name = "nylorun/qa-broken-signup"
+version = "1.0.0"
+description = "Joining never finishes, and the page does not say so"
+
+[agent]
+timeout_sec = 900.0
+
+[verifier]
+timeout_sec = 60.0
+
+[environment]
+network_mode = "public"
+build_timeout_sec = 900.0
