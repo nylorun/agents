@@ -9,6 +9,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
+    "check": "npm test",
     "test": "tsc -p tsconfig.json && vitest run"
   },
   "dependencies": {
