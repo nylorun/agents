@@ -41,7 +41,6 @@ export interface SandboxSpec {
   readonly network: ResolvedNetwork;
 }
 
-import type { DiskAnswer, DiskOp, DiskRoots } from "./disk-fs.js";
 
 export interface ExecRequest {
   readonly command: string;
@@ -157,3 +156,50 @@ export interface SandboxBackend {
   /** Keys of sandboxes this backend holds whose key starts with the prefix. */
   list(prefix: string): Promise<readonly string[]>;
 }
+
+/** One entry of a disk listing, its path relative to the volume. */
+export interface DiskEntry {
+  readonly path: string;
+  readonly type: "file" | "dir" | "link";
+  readonly size: number;
+  readonly mode: number;
+  readonly mtimeMs: number;
+  readonly target?: string;
+}
+
+export interface DiskListing {
+  readonly entries: readonly DiskEntry[];
+  /** More than `maxEntries` entries: `entries` holds `maxEntries + 1` of them. */
+  readonly truncated: boolean;
+}
+
+/** One entry to write: a file's bytes (or a range to append), a directory or a link. */
+export interface DiskPut {
+  readonly path: string;
+  readonly type: "file" | "dir" | "link";
+  readonly mode?: number;
+  readonly mtimeMs?: number;
+  /** A file's bytes, or the next range of them with `append`. */
+  readonly bytes?: Uint8Array;
+  /** Appends `bytes` to what the file holds (a large file moves in ranges). */
+  readonly append?: boolean;
+  /** A link's target. */
+  readonly target?: string;
+}
+
+/** The disk's roots: `workspace`, and in a pod `harness`, as absolute directories. */
+export type DiskRoots = Readonly<Partial<Record<"workspace" | "harness", string>>>;
+
+/** One disk operation, as core asks it of the sandbox that holds the disk. */
+export type DiskOp =
+  | { readonly list: { readonly maxEntries: number } }
+  | { readonly read: { readonly path: string; readonly offset: number; readonly length: number } }
+  | { readonly clear: true }
+  | { readonly put: readonly DiskPut[] };
+
+/** Its answer. */
+export type DiskAnswer =
+  | ({ readonly kind: "listed" } & DiskListing)
+  | { readonly kind: "read"; readonly bytes: Uint8Array; readonly eof: boolean }
+  | { readonly kind: "missing" }
+  | { readonly kind: "done" };

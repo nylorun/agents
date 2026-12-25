@@ -17,9 +17,9 @@ import {
   discoverAgentsMd,
   touchedPaths,
   type AgentsMdLimits,
-} from "../../src/sandbox/agents-md.js";
-import { runSandboxTool } from "../../src/sandbox/tools.js";
-import type { SandboxHandle } from "../../src/sandbox/types.js";
+} from "../../src/shared/sandbox/agents-md.js";
+import { runSandboxTool } from "../../src/shared/sandbox/tools.js";
+import type { SandboxHandle } from "../../src/shared/sandbox/types.js";
 
 const LIMITS: AgentsMdLimits = { fileBytes: 32 * 1024, callBytes: 64 * 1024, folders: 32 };
 const signal = new AbortController().signal;

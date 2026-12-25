@@ -39,7 +39,7 @@ import {
   VIRTUAL_KIND_REMOVED,
 } from "@nylorun/core/contracts";
 import { FLOW_REMOVED, isWorkflowManifest, parseSandboxDuration, removedBuiltinRefusal } from "@nylorun/core/define";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import type { DeletionItem, Environment, SandboxPodState, Tx } from "../store/types.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import { podName } from "../sandbox/pods/name.js";

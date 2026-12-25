@@ -17,6 +17,7 @@
  */
 import { z } from "zod";
 import { EFFORT_LEVELS, TIMER_MAX_MS } from "@nylorun/core/contracts";
+import { DEFAULT_SHARED_TUNING as SHARED, useSharedTuning } from "./shared/tuning.js";
 
 /**
  * The longest delay Node's timers take (`setTimeout`, `setInterval`): 2^31 - 1 ms, a signed
@@ -429,8 +430,8 @@ export const HostTuningSchema = z
        * Reasoning effort (Host feature `model-effort`): the level a call that names none is sent
        * at, and the highest any call is sent at. Models that don't reason are sent none.
        */
-      effortDefault: z.enum(EFFORT_LEVELS).default("medium"),
-      effortMax: z.enum(EFFORT_LEVELS).default("max"),
+      effortDefault: z.enum(EFFORT_LEVELS).default(SHARED.effortDefault),
+      effortMax: z.enum(EFFORT_LEVELS).default(SHARED.effortMax),
     }),
     /** egress-gate: sandbox pods' CONNECT proxy. */
     egress: group({
@@ -517,26 +518,26 @@ export const HostTuningSchema = z
       tenantsPollMs: ms(5_000),
       /** How often idle MCP connections are swept, and how long one may sit unused. */
       mcpSweepMs: ms(MINUTE),
-      mcpIdleMs: ms(15 * MINUTE),
+      mcpIdleMs: ms(SHARED.mcpIdleMs),
       /**
        * The most `tools/list` pages one MCP server's listing reads (discovery, and a preview), so a
        * server whose cursor never ends cannot hold a turn; the tools on later pages are left out.
        */
-      mcpListPages: count(100),
+      mcpListPages: count(SHARED.mcpListPages),
       /** How much of an MCP connection's error message its discovery diagnostic keeps. */
-      mcpDiagnosticChars: count(500),
+      mcpDiagnosticChars: count(SHARED.mcpDiagnosticChars),
       /**
        * The Runtime's own commands in a sandbox (making folders, mounting skills, the tools'
        * helpers): how long one may take, and how much of one a failure quotes.
        */
-      helperCommandTimeoutMs: ms(MINUTE),
+      helperCommandTimeoutMs: ms(SHARED.helperCommandTimeoutMs),
       helperCommandExcerptChars: count(120),
       /**
        * The shortest credential value scrubbed from what a tool, a command or a model returns
        * (every process that scrubs reads it): a shorter one would blank out ordinary text that
        * happens to contain it.
        */
-      scrubMinChars: count(8),
+      scrubMinChars: count(SHARED.scrubMinChars),
       /** How much of a command an `sandbox.command_completed` event keeps. */
       execCommandChars: count(500),
       /**
@@ -545,9 +546,9 @@ export const HostTuningSchema = z
        * (the rest is cut at a line), the bytes of the files one call adds (0 turns the lookup off
        * for the installation), and the folders one call may name (a bash command's words).
        */
-      agentsMdFileBytes: bytes(32 * KIB),
-      agentsMdCallBytes: bytes(64 * KIB, 0),
-      agentsMdFolders: count(32),
+      agentsMdFileBytes: bytes(SHARED.agentsMdFileBytes),
+      agentsMdCallBytes: bytes(SHARED.agentsMdCallBytes, 0),
+      agentsMdFolders: count(SHARED.agentsMdFolders),
       /** The local sandbox backend: the most bytes kept of each of a command's output streams. */
       commandStreamBytes: bytes(4 * MIB),
       /** A pod's engine: how often it renews its host and egress tokens, and how early. */
@@ -606,7 +607,7 @@ export const HostTuningSchema = z
        * `compatible` offers the cnsa groups first, then X25519 and P-256, with AEAD suites only;
        * `cnsa` holds them to the cnsa profile, refusing hosts that offer none of its groups.
        */
-      outboundProfile: z.enum(["compatible", "cnsa"]).default("compatible"),
+      outboundProfile: z.enum(["compatible", "cnsa"]).default(SHARED.outboundProfile),
     }),
     /**
      * Our engine (`createHarness` in `@nylorun/harness`): each left out is the engine's default.
@@ -831,6 +832,9 @@ export function hostTuning(): HostTuning {
 export function useHostTuning(tuning: HostTuning, set?: Record<string, unknown>): void {
   current = tuning;
   overrides = set;
+  // The shared code reads its part, each from the group it is configured in.
+  const { effortDefault, effortMax } = tuning.gates;
+  useSharedTuning({ ...tuning.harness, effortDefault, effortMax, outboundProfile: tuning.tls.outboundProfile });
 }
 
 /**

@@ -9,7 +9,7 @@ import {
 } from "@nylorun/core/define";
 import type { SandboxSessionRef } from "../sandbox/manager.js";
 import type { WorkspacePort } from "../harness-api/workspace.js";
-import type { SandboxToolOutcome } from "../sandbox/tools.js";
+import type { SandboxToolOutcome } from "../shared/sandbox/tools.js";
 import {
   sandboxWorkspaceOf,
   sessionSandboxSpec,

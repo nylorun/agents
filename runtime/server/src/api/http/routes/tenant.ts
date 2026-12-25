@@ -59,7 +59,7 @@ import { apiActor } from "../../../tenant/audit.js";
 import { vaultActorOf } from "../../../tenant/agents.js";
 import { periodStart } from "../../../gates/meter.js";
 import { readToolPolicy, TOOL_POLICY_SETTING, ToolPolicyUnreadable } from "../../../gates/policy.js";
-import { addableInputs, capabilitiesOf, inputsError } from "../../../model/capabilities.js";
+import { addableInputs, capabilitiesOf, inputsError } from "../../../shared/model/capabilities.js";
 import { catalogModel, hostModelCatalog } from "../../../model/catalog.js";
 import { sandboxConfigErrors } from "../../../sandbox/resolve.js";
 import { podSandboxReport } from "../../../sandbox/placement.js";

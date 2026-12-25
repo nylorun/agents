@@ -31,7 +31,7 @@ import { currentEvent, type LiveEvent } from "@nylorun/core/contracts";
 import { signWebhook, webhookKeyOf } from "../../keys/webhooks.js";
 import type { A2aPushConfigRow, OutboxPush, Tx } from "../../store/types.js";
 import type { TenantContext } from "../../tenant/context.js";
-import { guardedFetch, OutboundRefused, refusal, type OutboundPolicy } from "../../tenant/outbound.js";
+import { guardedFetch, OutboundRefused, refusal, type OutboundPolicy } from "../../shared/outbound.js";
 import { traceKey } from "../../traces/key.js";
 import { traceIdOf } from "../../traces/ids.js";
 import { hostTuning } from "../../tuning.js";

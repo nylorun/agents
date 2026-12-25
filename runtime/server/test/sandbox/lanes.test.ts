@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { skillFolderOf, type AgentManifest, type SandboxManifest } from "@nylorun/core/define";
 import { SandboxManager, type SandboxSessionRef } from "../../src/sandbox/manager.js";
 import { storeSandboxRecords } from "../../src/sandbox/records.js";
-import { wholeBytes, type SandboxBackend, type SandboxHandle } from "../../src/sandbox/types.js";
+import { wholeBytes, type SandboxBackend, type SandboxHandle } from "../../src/shared/sandbox/types.js";
 import { createTestSessionStore } from "../support/store.js";
 
 const SKILL_V1 = `sha256:${"1".repeat(64)}`;

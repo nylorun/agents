@@ -11,7 +11,7 @@ import type { Credential } from "@earendil-works/pi-ai";
 import type { ModelFailureOutcome } from "@nylorun/core/define";
 import { isTenantId } from "@nylorun/core/compatibility";
 import { keyHeadersFor } from "@nylorun/core/contracts";
-import { failure } from "../model/classify.js";
+import { failure } from "../shared/model/classify.js";
 import type { PostgresClient } from "../store/postgres/connect.js";
 import { database } from "../store/postgres/db.js";
 import { expectedSchemaVersion, readSchemaVersion } from "../store/postgres/migrate.js";
@@ -39,7 +39,7 @@ import {
 } from "./credential-missing.js";
 import type { Logger } from "../tenant/types.js";
 import type { SessionStore } from "../store/types.js";
-import type { OutboundPolicy } from "../tenant/outbound.js";
+import type { OutboundPolicy } from "../shared/outbound.js";
 import type { Session } from "../tenant/context.js";
 import { inProcessKeys, type Keys } from "../keys/keys.js";
 import { SigningKeys } from "../tenant/signing-keys.js";

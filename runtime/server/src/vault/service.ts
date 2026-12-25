@@ -122,7 +122,8 @@ import type {
 } from "@nylorun/core/contracts";
 import type { CredentialMissingReason, TenantEventType } from "@nylorun/core/contracts";
 import type { AgentManifest, WorkflowManifest } from "@nylorun/core/define";
-import { canonical } from "../store/canonical.js";
+import type { AuthorizeResult, HostModelSecret } from "../shared/credentials/types.js";
+import { canonical } from "../shared/canonical.js";
 import type {
   SessionStore,
   TenantEventActor,
@@ -131,38 +132,20 @@ import type {
   VaultRow,
 } from "../store/types.js";
 import { decryptSecret, encryptSecret, VaultCryptoError } from "./crypto.js";
-import { VaultError } from "./error.js";
+import { VaultError } from "../shared/credentials/error.js";
 import { credentialNeeds, type CredentialNeed } from "./coverage.js";
-import { checkCredentialHeaders, modelHeaderError } from "./headers.js";
+import { checkCredentialHeaders, modelHeaderError } from "../shared/credentials/headers.js";
 import { hostModelCatalog, inputsOfHostModel } from "../model/catalog.js";
-import { inputsError } from "../model/capabilities.js";
+import { inputsError } from "../shared/model/capabilities.js";
 import { readAddedInputs } from "../tenant/model-setting.js";
-import { normalizeVaultUrl } from "./url.js";
-import { hostIdentityEnv, hostIdentityRefused } from "./host-identity.js";
+import { normalizeVaultUrl } from "../shared/credentials/url.js";
+import { hostIdentityEnv, hostIdentityRefused } from "../shared/credentials/host-identity.js";
 import { providerModelRefused } from "./session-credentials.js";
+
+export type { AuthorizeResult, HostModelSecret } from "../shared/credentials/types.js";
 
 export const HOST_VAULT_ID = "host";
 const HOST_MODEL_ID = "host-model";
-
-export type HostModelSecret = {
-  provider: string;
-  model: string;
-  baseUrl?: string;
-  /** A custom endpoint's window, output limit, reasoning, inputs and pi-ai compat. */
-  settings?: CustomModelSettings;
-  /** The inputs the operator added to catalog models, by `<provider>/<model>` (protocol 12). */
-  addedInputs?: Readonly<Record<string, readonly ModelInput[]>>;
-  authType: HostModelAuthType;
-  credential: {
-    type: HostModelAuthType;
-    key?: string;
-    env?: Record<string, string>;
-    refresh?: string;
-    access?: string;
-    expires?: number;
-    [key: string]: unknown;
-  };
-};
 
 type SecretPayload = {
   /** A `bearer` credential's token. */
@@ -227,55 +210,6 @@ export interface SecretWriteOptions {
   /** The body's `via` is its secret slot's, not the write's own (`secret-routing`). */
   readonly viaFromSlot?: boolean;
 }
-
-export type AuthorizeResult =
-  | {
-      status: "unauthenticated";
-      url: string;
-      headers: Record<string, string>;
-      /**
-       * The credential provider's reason it had none, as its `404 not_found` gave it
-       * (`vault/sources.ts`): absent for the sandbox's own vault and a provider that gave none.
-       */
-      reason?: CredentialMissingReason;
-      /** The vault the provider named with `reason`. */
-      vault?: string;
-    }
-  | {
-      status: "authorized";
-      url: string;
-      /** The vault credential's headers: `authorization` for a `bearer`, a `headers` map's. */
-      headers: Record<string, string>;
-      /** Where the request goes instead of `url` (a gateway), when the credential has one. */
-      via?: string;
-      /** How the gateway at `via` prefixes the server's tool names, when it does. */
-      toolPrefix?: string;
-      /**
-       * A `workload` credential (#496): `sessionCredentials` adds the Runtime's workload token as
-       * the bearer, on the gate side, where `via`'s origin is one the operator lists.
-       */
-      workload?: true;
-      /** The header that names the session owner; `sessionCredentials` adds it. */
-      identity?: CredentialIdentity;
-      /**
-       * Where the credential came from: the sandbox's own vault, or the outside credential
-       * provider (`vault/sources.ts`).
-       */
-      source?: "session" | "provider";
-      /** The sandbox credential's name, for the request's `egress.request` event. */
-      name?: string;
-      /**
-       * A provider's credential the server refused: forgets the kept answer, so the next
-       * `authorize` asks the provider again.
-       */
-      reject?: () => void;
-    }
-  | {
-      status: "refused";
-      url: string;
-      credentialIds: string[];
-      reason: string;
-    };
 
 /**
  * Who changed a vault: the name its `vault_audit` rows keep (`actor`: the subject a request acted

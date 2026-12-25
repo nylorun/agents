@@ -24,7 +24,7 @@ import { hostTuning } from "../tuning.js";
 import { pushPolicy, pushRefusal } from "../api/a2a/push.js";
 import type { TenantContext } from "./context.js";
 import { fail } from "./http.js";
-import { guardedFetch, OutboundRefused } from "./outbound.js";
+import { guardedFetch, OutboundRefused } from "../shared/outbound.js";
 
 export { WEBHOOK_EVENTS };
 

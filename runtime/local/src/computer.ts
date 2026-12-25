@@ -10,7 +10,7 @@ import { dirname, join, posix } from "node:path";
 import type { Sandbox } from "microsandbox";
 import type { AgentEnvironment } from "@nylorun/core/folder";
 import type { HarnessFiles, HarnessRun } from "@nylorun/harness/api";
-import type { ExecRequest, ExecResult, SandboxHandle } from "../../server/src/sandbox/types.js";
+import type { ExecRequest, ExecResult, SandboxHandle } from "../../server/src/shared/sandbox/types.js";
 import { LocalError, type Keys, type Settings } from "./settings.js";
 
 export const WORKSPACE = "/workspace";

@@ -99,7 +99,7 @@ import {
   taskIdOf,
   type PendingInteraction,
 } from "./tasks.js";
-import { currentModelDescriptor } from "../../model/descriptor.js";
+import { currentModelDescriptor } from "../../model/current.js";
 import { decodeCursor, encodeCursor } from "../../record/cursor.js";
 import { accessOf, mayUseAgent } from "../../tenant/auth.js";
 import { putSession } from "../../tenant/session-open.js";

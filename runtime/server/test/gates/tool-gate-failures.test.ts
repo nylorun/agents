@@ -14,9 +14,9 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { Agent } from "@nylorun/core/define";
 import { newTenantId } from "@nylorun/core/compatibility";
 import { EVENT_CATALOG } from "@nylorun/core/contracts";
-import { callMcpTool } from "../../src/mcp/connect.js";
-import { McpPool } from "../../src/mcp/pool.js";
-import { mcpDiscovered } from "../../src/mcp/snapshot.js";
+import { callMcpTool } from "../../src/shared/mcp/connect.js";
+import { McpPool } from "../../src/shared/mcp/pool.js";
+import { mcpDiscovered } from "../../src/shared/mcp/snapshot.js";
 import type { AuthorizeResult } from "../../src/vault/service.js";
 import { createMcpHandler } from "../../src/gates/mcp-handler.js";
 import { GateCallLost, httpToolGate } from "../../src/gates/tool-client.js";

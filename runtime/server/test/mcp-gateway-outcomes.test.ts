@@ -1,6 +1,6 @@
 /** #495: which gateway answers report that the server behind the gateway refused the credential. */
 import { describe, expect, it } from "vitest";
-import { gatewayAuthFailure } from "../src/mcp/gateway-outcomes.js";
+import { gatewayAuthFailure } from "../src/shared/mcp/gateway-outcomes.js";
 
 const outcomes = (entries: Record<string, unknown>) => ({ _meta: { "litellm.ai/server_outcomes": entries } });
 

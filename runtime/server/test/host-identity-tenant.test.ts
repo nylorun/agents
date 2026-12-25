@@ -4,7 +4,7 @@
  * model's auth type. The Model Gate's side is in `host-identity.test.ts`.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { useHostIdentity } from "../src/vault/host-identity.js";
+import { useHostIdentity } from "../src/shared/credentials/host-identity.js";
 import { startTestTenant } from "./support/tenant.js";
 
 afterEach(() => useHostIdentity([]));

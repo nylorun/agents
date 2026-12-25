@@ -38,9 +38,9 @@ import { credentialMissingRecorder, credentialUsedRecorder, type CredentialMissi
 import { releaseSessionVariable, sessionVariableFor } from "../../src/gates/tenant-vaults.js";
 import { HEADERS_UNSEEN } from "../../src/gates/egress-credentials.js";
 import { createCertificateAuthority, issueLeafCertificate, leafKeyPair } from "../../src/keys/x509.js";
-import { callMcpTool, diagnosticFromError, McpCallFailed, openMcpServer, type McpToolFailure } from "../../src/mcp/connect.js";
-import { McpPool } from "../../src/mcp/pool.js";
-import { mcpDiscovered } from "../../src/mcp/snapshot.js";
+import { callMcpTool, diagnosticFromError, McpCallFailed, openMcpServer, type McpToolFailure } from "../../src/shared/mcp/connect.js";
+import { McpPool } from "../../src/shared/mcp/pool.js";
+import { mcpDiscovered } from "../../src/shared/mcp/snapshot.js";
 import type { SessionStore } from "../../src/store/types.js";
 import { toolCompleted } from "../../src/tenant/transcript.js";
 import { ModelCredentialUnavailable } from "../../src/vault/host-model.js";

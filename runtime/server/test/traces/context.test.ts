@@ -10,7 +10,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Agent } from "@nylorun/agents";
-import { IDEMPOTENCY_META_KEY } from "../../src/mcp/connect.js";
+import { IDEMPOTENCY_META_KEY } from "../../src/shared/mcp/connect.js";
 import type { ModelProvider } from "../../src/core/provider.js";
 import { effectSpanOf, traceIdOf, traceparentOf, turnSpanOf } from "../../src/traces/ids.js";
 import { traceKey } from "../../src/traces/key.js";

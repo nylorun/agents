@@ -1,9 +1,9 @@
 import type { Api, CredentialStore, Model } from "@earendil-works/pi-ai";
 import { EFFORT_LEVELS, type HostModelCatalog, type ModelInput } from "@nylorun/core/contracts";
-import { addableInputs, capabilitiesOf } from "./capabilities.js";
-import { hostModelDescriptor, type ModelBindingView } from "./descriptor.js";
-import { modelsFor } from "./models.js";
-import { effortsOf, type Effort } from "./effort.js";
+import { addableInputs, capabilitiesOf } from "../shared/model/capabilities.js";
+import { hostModelDescriptor, type ModelBindingView } from "../shared/model/descriptor.js";
+import { modelsFor } from "../shared/model/models.js";
+import { effortsOf, type Effort } from "../shared/model/effort.js";
 import { hostTuning } from "../tuning.js";
 
 const emptyStore: CredentialStore = {

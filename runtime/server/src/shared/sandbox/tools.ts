@@ -10,7 +10,7 @@ import type { SandboxToolOutcome } from "@nylorun/core/contracts";
 import { SANDBOX_WORKSPACE, type SandboxToolName } from "@nylorun/core/define";
 import { DEFAULT_SANDBOX_TOOL_LIMITS, type SandboxToolLimits } from "@nylorun/harness";
 import type { ExecResult, SandboxHandle } from "./types.js";
-import { hostTuning } from "../tuning.js";
+import { sharedTuning } from "../tuning.js";
 import { discoverAgentsMd, type AgentsMdLimits } from "./agents-md.js";
 
 export type { SandboxToolOutcome };
@@ -27,7 +27,7 @@ export interface SandboxToolReport {
  * How long a command the Runtime runs for itself in a sandbox may take (making a file's folder,
  * mounting a skill, a tool's own helper command): `harness.helperCommandTimeoutMs`.
  */
-export const helperCommandTimeoutMs = (): number => hostTuning().harness.helperCommandTimeoutMs;
+export const helperCommandTimeoutMs = (): number => sharedTuning().helperCommandTimeoutMs;
 
 /**
  * Whether decoded file content is binary: a NUL among its first 8000 characters, or a run of
@@ -77,7 +77,7 @@ const failed = (code: string, message: string): SandboxToolOutcome => ({
 
 /** The operator's AGENTS.md limits (`harness.agentsMd*`). */
 export function agentsMdLimits(): AgentsMdLimits {
-  const tuning = hostTuning().harness;
+  const tuning = sharedTuning();
   return { fileBytes: tuning.agentsMdFileBytes, callBytes: tuning.agentsMdCallBytes, folders: tuning.agentsMdFolders };
 }
 

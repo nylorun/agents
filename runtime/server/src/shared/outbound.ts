@@ -13,8 +13,8 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { Readable } from "node:stream";
-import { outboundTls } from "../tls-profile.js";
-import { hostTuning } from "../tuning.js";
+import { outboundTls } from "./tls-profile.js";
+import { sharedTuning } from "./tuning.js";
 
 /** How the Host lets the Runtime call developer URLs (Host settings, `TenantConfig.delivery`). */
 export interface OutboundPolicy {
@@ -215,7 +215,7 @@ export function guardedFetch(
           method,
           headers: outgoing,
           lookup: lookup as never,
-          ...(https ? outboundTls(hostTuning().tls.outboundProfile) : {}),
+          ...(https ? outboundTls(sharedTuning().outboundProfile) : {}),
           ...(signal ? { signal } : {}),
         },
         (response) => {

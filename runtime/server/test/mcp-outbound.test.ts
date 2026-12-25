@@ -1,5 +1,5 @@
 /**
- * Remote MCP servers are reached under the Host's address policy (`tenant/outbound.ts`), as
+ * Remote MCP servers are reached under the Host's address policy (`shared/outbound.ts`), as
  * HTTP tools are: in the local stack `localhost` means the Docker host, and a Host that
  * refuses private addresses refuses them for MCP too.
  */
@@ -10,9 +10,9 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { Agent } from "@nylorun/core/define";
-import { callMcpTool, diagnosticFromError, listMcpTools, openMcpServer } from "../src/mcp/connect.js";
+import { callMcpTool, diagnosticFromError, listMcpTools, openMcpServer } from "../src/shared/mcp/connect.js";
 import { inProcessToolGate } from "../src/gates/tool-gate.js";
-import { McpPool } from "../src/mcp/pool.js";
+import { McpPool } from "../src/shared/mcp/pool.js";
 
 // `host.docker.internal` resolves only inside Docker (or on some Docker Desktop hosts): here it
 // is this machine's loopback, so a rewritten `localhost` reaches the test server.

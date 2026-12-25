@@ -13,8 +13,8 @@
  * the intent: the gate sends it on to the tool without ever holding the trace key.
  */
 import type { HostEffect } from "@nylorun/harness/run";
-import type { McpServerRef } from "../mcp/pool.js";
-import { canonical } from "../store/canonical.js";
+import type { McpServerRef } from "../shared/mcp/pool.js";
+import { canonical } from "../shared/canonical.js";
 import type { EffectDoc } from "../store/types.js";
 import type { RunClaims } from "../tenant/run-token.js";
 import type { TenantVaults } from "./tenant-vaults.js";

@@ -4,7 +4,7 @@
  * events (`record/tenant.ts`), each in the transaction of the change it records.
  */
 import { TENANT_EVENT_TYPES, type TenantAuditPage } from "@nylorun/core/contracts";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import type { TenantEventActor } from "../store/types.js";
 import type { AuthScope, TenantContext } from "./context.js";
 import { fail } from "./http.js";

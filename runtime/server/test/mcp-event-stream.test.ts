@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { callMcpTool, listMcpTools, openMcpServer, optionalEventStream } from "../src/mcp/connect.js";
+import { callMcpTool, listMcpTools, openMcpServer, optionalEventStream } from "../src/shared/mcp/connect.js";
 
 const servers: Server[] = [];
 afterEach(async () => {

@@ -6,9 +6,9 @@
 import { RUNTIME_LIMIT_DEFAULTS } from "@nylorun/core/contracts";
 import { describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
-import { listMcpTools, UNPREFIXED_TOOLS_META_KEY, type McpClient } from "../src/mcp/connect.js";
-import { McpPool } from "../src/mcp/pool.js";
-import { mcpDiscovered } from "../src/mcp/snapshot.js";
+import { listMcpTools, UNPREFIXED_TOOLS_META_KEY, type McpClient } from "../src/shared/mcp/connect.js";
+import { McpPool } from "../src/shared/mcp/pool.js";
+import { mcpDiscovered } from "../src/shared/mcp/snapshot.js";
 
 const LONG = "a".repeat(100);
 

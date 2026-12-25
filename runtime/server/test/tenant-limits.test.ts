@@ -12,7 +12,7 @@ import {
 } from "@nylorun/core/contracts";
 import { Agent } from "@nylorun/core/define";
 import type { McpSnapshot } from "@nylorun/core/harness-api";
-import { fitSnapshot, type McpDiagnostic } from "../src/mcp/snapshot.js";
+import { fitSnapshot, type McpDiagnostic } from "../src/shared/mcp/snapshot.js";
 import { labelIssues, manifestShapeIssues } from "../src/tenant/limits.js";
 import { boot, plain, server, type Started } from "./host/execution-support.js";
 import { manifestOf, saveManifest, writeManifest } from "./support/agents.js";

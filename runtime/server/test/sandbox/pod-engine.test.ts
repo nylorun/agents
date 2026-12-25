@@ -13,7 +13,7 @@ import { localBackend } from "../../src/adapters/sandbox/local.js";
 import { podHost } from "../../src/harness/pod.js";
 import { createCertificateAuthority } from "../../src/keys/x509.js";
 import { awaitNetworkPolicy, blockedAddresses } from "../../src/sandbox/pods/network-gate.js";
-import { runSandboxTool } from "../../src/sandbox/tools.js";
+import { runSandboxTool } from "../../src/shared/sandbox/tools.js";
 import { resolveNetwork } from "../../src/sandbox/policy.js";
 
 const servers: Server[] = [];

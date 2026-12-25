@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { localBackend } from "../adapters/sandbox/local.js";
 import { computerHandler } from "../harness/computer.js";
-import type { SandboxHandle } from "../sandbox/types.js";
+import type { SandboxHandle } from "../shared/sandbox/types.js";
 import type { TenantPods } from "../tenant/context.js";
 import { fakeSandboxes, type FakeSandboxes } from "./fake-sandboxes.js";
 

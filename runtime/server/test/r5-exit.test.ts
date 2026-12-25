@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Agent } from "@nylorun/agents";
 import { TOOL_CALLS_PATH } from "@nylorun/core/harness-api";
 import { GateCallLost, httpToolGate } from "../src/gates/tool-client.js";
-import { IDEMPOTENCY_META_KEY } from "../src/mcp/connect.js";
+import { IDEMPOTENCY_META_KEY } from "../src/shared/mcp/connect.js";
 import type { ToolGate } from "../src/gates/tool-gate.js";
 import type { ModelProvider } from "../src/core/provider.js";
 import { MemoryExecution } from "../src/execution/memory.js";

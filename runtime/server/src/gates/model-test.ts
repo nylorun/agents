@@ -8,7 +8,7 @@
 import type { HostModelTest } from "@nylorun/core/contracts";
 import type { SessionStore } from "../store/types.js";
 import { HostModelVault } from "../vault/host-model.js";
-import { VaultError } from "../vault/error.js";
+import { VaultError } from "../shared/credentials/error.js";
 import { inProcessModelGate, modelCallSettings } from "./in-process.js";
 
 export interface ModelTestOptions {

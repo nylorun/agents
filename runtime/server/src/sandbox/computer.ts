@@ -26,7 +26,7 @@ import { memorySandboxRecords } from "./records.js";
 import { recordSetup, setupFile, setupPlanOf, setupReasonOf, withSessionSetupVariables, type SetupFileRef, type SetupPlan, type SetupReason, type SetupReport } from "./setup.js";
 import { pendingSteps, type PlannedStep } from "./steps.js";
 import type { SetupStep } from "@nylorun/core/contracts";
-import type { SandboxHandle } from "./types.js";
+import type { SandboxHandle } from "../shared/sandbox/types.js";
 import { hostTuning } from "../tuning.js";
 import { ticketAlgorithm, ticketDigest } from "./ticket-key.js";
 

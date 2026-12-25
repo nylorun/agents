@@ -29,7 +29,7 @@
  * next start: a running computer is not stopped.
  */
 import type { AgentVersionPin, EnvironmentKind, EnvironmentRecipe, SandboxComputer } from "@nylorun/core/contracts";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import type { Environment, SandboxAgent, Tx } from "../store/types.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import { withinCeiling } from "../sandbox/resolve.js";

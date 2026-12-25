@@ -29,8 +29,8 @@ import {
   type McpCallAnswer,
   type McpClient,
   type McpToolPage,
-} from "../mcp/connect.js";
-import type { McpServerRef } from "../mcp/pool.js";
+} from "../shared/mcp/connect.js";
+import type { McpServerRef } from "../shared/mcp/pool.js";
 import { TENANT_HEADER } from "./contract.js";
 import { hostTuning } from "../tuning.js";
 import {

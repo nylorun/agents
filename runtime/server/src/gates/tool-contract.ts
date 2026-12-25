@@ -37,7 +37,7 @@
  * `200 {ok: true, result: {kind: "failed", code: "tool.unavailable", message}}` without sending
  * anything: the message says to serve the tool from a remote MCP server.
  */
-import type { McpCallFailure } from "../mcp/connect.js";
+import type { McpCallFailure } from "../shared/mcp/connect.js";
 
 export {
   HTTP_CALLS_PATH,
@@ -54,7 +54,7 @@ export {
   type ToolCallBody,
 } from "@nylorun/core/harness-api";
 
-/** Why an MCP request failed, as the loop's diagnostics read it (`mcp/connect.ts`). */
+/** Why an MCP request failed, as the loop's diagnostics read it (`shared/mcp/connect.ts`). */
 export interface McpGateError {
   readonly message: string;
   /** The MCP SDK's error code, an HTTP status for transport errors (401 for a refused token). */

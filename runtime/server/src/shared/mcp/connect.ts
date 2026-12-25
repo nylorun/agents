@@ -14,14 +14,14 @@ import {
   OutboundRefused,
   socketOf,
   type OutboundPolicy,
-} from "../tenant/outbound.js";
-import { credentialSecrets } from "../vault/headers.js";
-import { tlsFactsOf, type EgressRequestFacts } from "../gates/egress-request.js";
-import type { AuthorizeResult } from "../vault/service.js";
-import { credentialUrl } from "../vault/url.js";
+} from "../outbound.js";
+import { credentialSecrets } from "../credentials/headers.js";
+import { tlsFactsOf, type EgressRequestFacts } from "../tls-facts.js";
+import type { AuthorizeResult } from "../credentials/types.js";
+import { credentialUrl } from "../credentials/url.js";
 import { gatewayAuthFailure } from "./gateway-outcomes.js";
 import type { McpDiagnostic, McpToolRecord } from "./snapshot.js";
-import { hostTuning } from "../tuning.js";
+import { sharedTuning } from "../tuning.js";
 
 
 /** Options of one MCP request. */
@@ -569,7 +569,7 @@ export async function listMcpTools(
   const listed: McpToolPage["tools"][number][] = [];
   const unprefixed: string[] = [];
   let cursor: string | undefined;
-  const pages = hostTuning().harness.mcpListPages;
+  const pages = sharedTuning().mcpListPages;
   for (let page = 0; page < pages; page += 1) {
     const answer = await client.listTools(
       cursor ? { cursor } : undefined,
@@ -725,7 +725,7 @@ export function diagnosticFromError(
     message: unauthorized
       ? "MCP server returned 401"
       : error instanceof Error
-        ? error.message.slice(0, hostTuning().harness.mcpDiagnosticChars)
+        ? error.message.slice(0, sharedTuning().mcpDiagnosticChars)
         : "MCP server connection failed",
     ...(credential === undefined ? {} : { credential }),
   };

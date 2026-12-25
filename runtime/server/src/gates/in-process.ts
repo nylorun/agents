@@ -4,12 +4,12 @@
  * embedding, tests), and by the gates service itself to serve each call.
  */
 import type { Credential } from "@earendil-works/pi-ai";
-import { modelCallSettingsOf, piModel, type ModelCallSettings } from "../model/pi-model.js";
+import { modelCallSettingsOf, piModel, type ModelCallSettings } from "../shared/model/pi-model.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import type { SessionStore } from "../store/types.js";
 import type { Logger } from "../tenant/types.js";
 import { HostModelVault, ModelCredentialUnavailable, type HostModelVaultOptions } from "../vault/host-model.js";
-import { failure } from "../model/classify.js";
+import { failure } from "../shared/model/classify.js";
 import { fetchTls, sessionEgressRecorder, type EgressRequestFacts, type EgressRequestReport } from "./egress-request.js";
 import type { HostModelSecret } from "../vault/service.js";
 import { createMeter } from "./meter.js";
@@ -19,8 +19,8 @@ import { usesFixtureModel } from "../tenant/model-setting.js";
 import { fixtureAnswer } from "./fixture-model.js";
 import type { BlobStore } from "../blob/index.js";
 import { isSubject } from "@nylorun/core/contracts";
-import type { ModelCaller } from "../model/call-headers.js";
-import type { ModelRetry } from "../model/retry.js";
+import type { ModelCaller } from "../shared/model/call-headers.js";
+import type { ModelRetry } from "../shared/model/retry.js";
 import type { Session } from "../tenant/context.js";
 
 export interface InProcessModelGateOptions {

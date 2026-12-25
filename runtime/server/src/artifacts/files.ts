@@ -6,31 +6,14 @@
  * It replaces `MediaStore`: images are file artifacts, and their bytes reach the provider only in
  * the request model-gate builds.
  */
-import type { JsonValue } from "@nylorun/core/define";
 import type { BlobStore } from "../blob/index.js";
 import type { ArtifactRow, SessionStore } from "../store/types.js";
 import type { Session } from "../tenant/context.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
+import { FileUnavailableError, type FileResolver } from "../shared/files.js";
 import { fileReferenceOf } from "./parts.js";
 
-/** A file a prompt names, with its bytes. */
-export interface ResolvedFile {
-  readonly name: string;
-  /** The version's media type, as stored. */
-  readonly mediaType: string;
-  readonly bytes: Uint8Array;
-}
-
-/** Why a file cannot go to the model: the message is the outcome's, so it names no secret. */
-export class FileUnavailableError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "FileUnavailableError";
-  }
-}
-
-/** Resolves a media part's reference to the file's bytes, or throws `FileUnavailableError`. */
-export type FileResolver = (reference: JsonValue) => Promise<ResolvedFile>;
+export { FileUnavailableError, type FileResolver, type ResolvedFile } from "../shared/files.js";
 
 /**
  * What a session may read of the Tenant's artifacts (the read rule): its own, and the Tenant-wide

@@ -26,14 +26,14 @@
 import { ToolPolicySchema, type ToolPolicy, type ToolRule } from "@nylorun/core/contracts";
 import type { AgentManifest } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
-import { mcpToolSettingsIn } from "../mcp/snapshot.js";
+import { mcpToolSettingsIn } from "../shared/mcp/snapshot.js";
 import type { Tx } from "../store/types.js";
 import type { Session } from "../tenant/context.js";
 import { turnManifestOf } from "../tenant/session.js";
 import { runtimeOperationOf } from "@nylorun/core/engine";
-import { reasonOf, strictestRule, type PolicyCall } from "./rules.js";
+import { reasonOf, strictestRule, type PolicyCall } from "../shared/rules.js";
 
-export type { PolicyCall } from "./rules.js";
+export type { PolicyCall } from "../shared/rules.js";
 
 /** The `tenant_settings` key the policy is kept under. */
 export const TOOL_POLICY_SETTING = "tool-policy";

@@ -12,7 +12,7 @@ import { computerAccess, diskBytesOf, loadTicketKey, signTicket } from "../../sr
 import { SandboxManager, type SandboxSessionRef } from "../../src/sandbox/manager.js";
 import { memorySandboxRecords } from "../../src/sandbox/records.js";
 import type { TenantContext } from "../../src/tenant/context.js";
-import type { SandboxHandle } from "../../src/sandbox/types.js";
+import type { SandboxHandle } from "../../src/shared/sandbox/types.js";
 
 const NAME = "sbx-ub6g5m7mvjlct6r7-g0";
 const servers: Server[] = [];

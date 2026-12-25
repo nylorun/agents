@@ -21,7 +21,7 @@ import {
 } from "@nylorun/core/contracts";
 import { delegatesOf, type AgentManifest } from "@nylorun/core/define";
 import type { Tx } from "../store/types.js";
-import { canonical } from "../store/canonical.js";
+import { canonical } from "../shared/canonical.js";
 import { catalogModel, hostModelCatalog } from "../model/catalog.js";
 import { activeHostCredentialRow, hostCredentialRowFor, modelBinding } from "../vault/service.js";
 import { takesMessages } from "./commands.js";

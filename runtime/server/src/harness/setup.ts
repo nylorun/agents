@@ -21,7 +21,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, posix } from "node:path";
-import type { ExecRequest, ExecResult } from "../sandbox/types.js";
+import type { ExecRequest, ExecResult } from "../shared/sandbox/types.js";
 import type { DiskSetup, DiskSetupReport, DiskSetupStep, PodHost } from "./pod.js";
 import { hostTuning } from "../tuning.js";
 import type { SetupStep } from "@nylorun/core/contracts";

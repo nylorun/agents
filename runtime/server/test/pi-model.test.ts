@@ -2,9 +2,9 @@ import { mkdtemp, mkdir, writeFile, rm, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { piModel } from "../src/model/pi-model.js";
+import { piModel } from "../src/shared/model/pi-model.js";
 import type { RuntimeModelCall } from "../src/contracts.js";
-import { scrub } from "../src/redact.js";
+import { scrub } from "../src/shared/redact.js";
 const roots: string[] = [];
 const selection = {
   provider: "custom",

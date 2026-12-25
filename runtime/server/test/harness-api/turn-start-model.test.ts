@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
 import { HARNESS_API_VERSION, memoryChannels, type HarnessChannel, type TurnStart } from "@nylorun/core/harness-api";
 import { buildTurnStart, type SegmentStart } from "../../src/harness-api/start.js";
-import { FIXTURE_DESCRIPTOR } from "../../src/model/descriptor.js";
+import { FIXTURE_DESCRIPTOR } from "../../src/shared/model/descriptor.js";
 import type { TenantContext } from "../../src/tenant/context.js";
 import { boot, plain, server, type Started } from "../host/execution-support.js";
 import { deploy } from "../support/agents.js";

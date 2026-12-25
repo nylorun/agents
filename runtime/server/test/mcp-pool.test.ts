@@ -5,8 +5,8 @@
 import { RUNTIME_LIMIT_DEFAULTS } from "@nylorun/core/contracts";
 import { describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
-import type { LiveConnection, McpClient } from "../src/mcp/connect.js";
-import { McpPool } from "../src/mcp/pool.js";
+import type { LiveConnection, McpClient } from "../src/shared/mcp/connect.js";
+import { McpPool } from "../src/shared/mcp/pool.js";
 
 const agent = Agent({ id: "bot", name: "Bot" })
   .mcp({ local: { type: "streamable-http", url: "https://mcp.example.invalid/mcp" } })

@@ -67,7 +67,7 @@ import {
   mcpDiscovered,
   type McpDiagnostic,
   type McpSnapshot,
-} from "../mcp/snapshot.js";
+} from "../shared/mcp/snapshot.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { sandboxWorkspaceKey, workspacePrefix } from "../sandbox/records.js";
 import type { RunOf } from "../tenant/run-grants.js";

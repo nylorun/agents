@@ -56,7 +56,7 @@ import { isTenantId } from "@nylorun/core/compatibility";
 import { LOOPBACK_HOSTS } from "@nylorun/core/contracts";
 import { blockedAddresses, type BlockedAddress } from "../sandbox/pods/network-gate.js";
 import { HostTuningError, parseHostTuning, type HostTuning } from "../tuning.js";
-import { HOST_IDENTITY_PROVIDERS } from "../vault/host-identity.js";
+import { HOST_IDENTITY_PROVIDERS } from "../shared/credentials/host-identity.js";
 import type { ComputerServiceConfig } from "../harness/computer.js";
 import { readFileSync } from "node:fs";
 import { restateIdentityKeyOf } from "./restate-identity.js";

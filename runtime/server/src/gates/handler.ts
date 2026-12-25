@@ -7,7 +7,7 @@
  * prompt, the output or a credential.
  */
 import { hostedBlobPrefix, prefixedBlobStore } from "../blob/prefixed.js";
-import { classifyThrown } from "../model/classify.js";
+import { classifyThrown } from "../shared/model/classify.js";
 import type { Logger } from "../tenant/types.js";
 import type { BlobStore } from "../blob/index.js";
 import { callCaller, callFiles, inProcessModelGate, modelCallSettings, serve } from "./in-process.js";

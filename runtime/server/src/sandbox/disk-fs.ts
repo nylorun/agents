@@ -19,39 +19,9 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readdir, readlink, rename, rm, symlink, utimes, chmod, appendFile, writeFile } from "node:fs/promises";
 import { posix } from "node:path";
+import type { DiskAnswer, DiskEntry, DiskListing, DiskOp, DiskPut, DiskRoots } from "../shared/sandbox/types.js";
 
-/** One entry of a disk listing, its path relative to the volume. */
-export interface DiskEntry {
-  readonly path: string;
-  readonly type: "file" | "dir" | "link";
-  readonly size: number;
-  readonly mode: number;
-  readonly mtimeMs: number;
-  readonly target?: string;
-}
-
-export interface DiskListing {
-  readonly entries: readonly DiskEntry[];
-  /** More than `maxEntries` entries: `entries` holds `maxEntries + 1` of them. */
-  readonly truncated: boolean;
-}
-
-/** One entry to write: a file's bytes (or a range to append), a directory or a link. */
-export interface DiskPut {
-  readonly path: string;
-  readonly type: "file" | "dir" | "link";
-  readonly mode?: number;
-  readonly mtimeMs?: number;
-  /** A file's bytes, or the next range of them with `append`. */
-  readonly bytes?: Uint8Array;
-  /** Appends `bytes` to what the file holds (a large file moves in ranges). */
-  readonly append?: boolean;
-  /** A link's target. */
-  readonly target?: string;
-}
-
-/** The disk's roots: `workspace`, and in a pod `harness`, as absolute directories. */
-export type DiskRoots = Readonly<Partial<Record<"workspace" | "harness", string>>>;
+export type { DiskAnswer, DiskEntry, DiskListing, DiskOp, DiskPut, DiskRoots };
 
 /** The engine's own files under `harness/`, which a disk version never holds. */
 export const ENGINE_FILES: ReadonlySet<string> = new Set([
@@ -194,20 +164,6 @@ export async function putDisk(roots: DiskRoots, puts: readonly DiskPut[]): Promi
     if (put.mtimeMs !== undefined) await utimes(target, new Date(put.mtimeMs), new Date(put.mtimeMs));
   }
 }
-
-/** One disk operation, as core asks it of the sandbox that holds the disk. */
-export type DiskOp =
-  | { readonly list: { readonly maxEntries: number } }
-  | { readonly read: { readonly path: string; readonly offset: number; readonly length: number } }
-  | { readonly clear: true }
-  | { readonly put: readonly DiskPut[] };
-
-/** Its answer. */
-export type DiskAnswer =
-  | ({ readonly kind: "listed" } & DiskListing)
-  | { readonly kind: "read"; readonly bytes: Uint8Array; readonly eof: boolean }
-  | { readonly kind: "missing" }
-  | { readonly kind: "done" };
 
 export async function runDiskOp(roots: DiskRoots, op: DiskOp): Promise<DiskAnswer> {
   if ("list" in op) return { kind: "listed", ...(await listDisk(roots, op.list.maxEntries)) };

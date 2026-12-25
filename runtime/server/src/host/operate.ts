@@ -40,7 +40,7 @@ import type { SessionStore } from "../store/types.js";
 import { RUNTIME_VERSION } from "../version.js";
 import { DEFAULT_CONTAINER_LISTEN_PORT } from "./stack-config.js";
 import { parseHostTuning, type HostTuning } from "../tuning.js";
-import { applyTlsProfile } from "../tls-profile.js";
+import { applyTlsProfile } from "../shared/tls-profile.js";
 
 export const EXIT_REFUSED = 1;
 export const EXIT_TENANT = 2;

@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import { newTenantId } from "@nylorun/core/compatibility";
-import { McpPool } from "../src/mcp/pool.js";
+import { McpPool } from "../src/shared/mcp/pool.js";
 import { inProcessToolGate } from "../src/gates/tool-gate.js";
 import { createMcpHandler } from "../src/gates/mcp-handler.js";
 import type { TenantVaults } from "../src/gates/tenant-vaults.js";

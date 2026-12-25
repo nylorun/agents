@@ -22,8 +22,8 @@ import type {
   SandboxHandle,
   SandboxListing,
   SandboxProbe,
-} from "../../sandbox/types.js";
-import { SandboxFileTooLargeError } from "../../sandbox/types.js";
+} from "../../shared/sandbox/types.js";
+import { SandboxFileTooLargeError } from "../../shared/sandbox/types.js";
 import { hostTuning } from "../../tuning.js";
 
 

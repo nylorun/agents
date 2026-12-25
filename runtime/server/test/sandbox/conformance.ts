@@ -5,8 +5,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { resolveNetwork } from "../../src/sandbox/policy.js";
-import { runSandboxTool, type SandboxToolOutcome } from "../../src/sandbox/tools.js";
-import type { SandboxBackend, SandboxHandle, SandboxSpec } from "../../src/sandbox/types.js";
+import { runSandboxTool, type SandboxToolOutcome } from "../../src/shared/sandbox/tools.js";
+import type { SandboxBackend, SandboxHandle, SandboxSpec } from "../../src/shared/sandbox/types.js";
 import type { SandboxManifest, SandboxToolName } from "@nylorun/core/define";
 
 export interface ConformanceOptions {

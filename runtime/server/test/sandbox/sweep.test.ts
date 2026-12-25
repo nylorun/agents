@@ -10,7 +10,7 @@ import type { AgentManifest, SandboxManifest } from "@nylorun/core/define";
 import { localBackend } from "../../src/adapters/sandbox/local.js";
 import { SandboxManager } from "../../src/sandbox/manager.js";
 import { storeSandboxRecords } from "../../src/sandbox/records.js";
-import type { SandboxBackend } from "../../src/sandbox/types.js";
+import type { SandboxBackend } from "../../src/shared/sandbox/types.js";
 import { createTestSessionStore } from "../support/store.js";
 
 const roots: string[] = [];

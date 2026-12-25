@@ -3,7 +3,7 @@ import {
   parseSandboxSize,
   type SandboxManifest,
 } from "@nylorun/core/define";
-import type { ResolvedNetwork } from "./types.js";
+import type { ResolvedNetwork } from "../shared/sandbox/types.js";
 import { hostTuning } from "../tuning.js";
 
 /** Docker Official Image: Debian with bash, coreutils and Python 3; small first pull. */

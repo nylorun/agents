@@ -10,8 +10,8 @@ import type { TOOL_CALL_KINDS, TOOL_CALL_STATUSES } from "@nylorun/core/contract
 import { isModelFailureOutcome } from "@nylorun/core/define";
 import { HarnessApiError, type CompactionFacts } from "@nylorun/core/harness-api";
 import type { EffectDoc, Tx } from "../store/types.js";
-import { attemptFacts } from "../model/retry.js";
-import { recordedCredential } from "../vault/url.js";
+import { attemptFacts } from "../shared/model/retry.js";
+import { recordedCredential } from "../shared/credentials/url.js";
 
 export type ToolCallStatus = (typeof TOOL_CALL_STATUSES)[number];
 export type ToolCallKind = (typeof TOOL_CALL_KINDS)[number];
