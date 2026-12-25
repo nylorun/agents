@@ -107,8 +107,8 @@ describe("saving agent manifest v9", () => {
   it("saves an agent plugin folder as agent manifest v9, keeping the folder as its source", async () => {
     const files: Record<string, string> = {
       "plugin.json": JSON.stringify({ name: "reader", description: "Reads files." }),
-      "AGENT.md": "---\nname: reader\ndescription: Reads files.\nplugins:\n  - nylorun-sandbox: { tools: [read, grep] }\n---\nRead what the person asks for.\n",
-      "runtime.json": JSON.stringify({ kind: "pod", harness: { toolSearch: false } }),
+      "AGENT.md": "---\nname: reader\ndescription: Reads files.\nplugins:\n  - nylorun-sandbox: { tools: [read, grep] }\nharness: { toolSearch: false }\n---\nRead what the person asks for.\n",
+      "environment.json": "{}",
     };
     const hex = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
     const entries = Object.entries(files).map(([path, text]) => {

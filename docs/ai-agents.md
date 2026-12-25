@@ -27,8 +27,8 @@ so an editor or a coding agent can check them. `nylorun init` maps the folder fi
 | [`/schemas/agent-folder/v1/runtime.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/runtime.3.json) | An agent folder's `runtime.json` |
 | [`/schemas/agent-folder/v1/mcp.json`](https://docs.nylorun.com/schemas/agent-folder/v1/mcp.json) | An agent folder's `mcp.json` |
 | [`/schemas/agent-folder/v1/flow.json`](https://docs.nylorun.com/schemas/agent-folder/v1/flow.json) | A flow's `flow.json` |
-| [`/schemas/agent-folder/v1/agent-plugin-md.2.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.2.json) | The frontmatter of an agent plugin folder's `AGENT.md` |
-| [`/schemas/agent-folder/v1/agent-plugin-runtime.2.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-runtime.2.json) | An agent plugin folder's `runtime.json`, its Runtime Configuration |
+| [`/schemas/agent-folder/v1/agent-plugin-md.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.3.json) | The frontmatter of an agent plugin folder's `AGENT.md` |
+| [`/schemas/agent-folder/v1/environment.json`](https://docs.nylorun.com/schemas/agent-folder/v1/environment.json) | `environment.json`, the computer an agent needs |
 | [`/schemas/agent-manifest/v8.12.json`](https://docs.nylorun.com/schemas/agent-manifest/v8.12.json) | An agent manifest, schema 8, or the deprecated three-file format's `agent.manifest.json` |
 | [`/schemas/agent-manifest/v9.5.json`](https://docs.nylorun.com/schemas/agent-manifest/v9.5.json) | An agent manifest, schema 9: an agent as an Agent Plugin |
 | [`/schemas/harness-manifest/v1.11.json`](https://docs.nylorun.com/schemas/harness-manifest/v1.11.json) | The three-file format's `harness.manifest.json` |

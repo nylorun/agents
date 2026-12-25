@@ -10,8 +10,8 @@
  *   at its `$id` for the files written before; the compiler refuses a tool file, since HTTP
  *   tools are no longer supported.
  * - `agent-md` and `trigger-md`: the frontmatter of `AGENT.md` and of `triggers/<id>.md`.
- * - `agent-plugin-md` and `agent-plugin-runtime`: an agent plugin folder's `AGENT.md` frontmatter
- *   and its `runtime.json`, the agent's Runtime Configuration (`agent-plugin.ts`).
+ * - `agent-plugin-md` and `environment`: an agent plugin folder's `AGENT.md` frontmatter and its
+ *   `environment.json`, the agent's computer (`environment.ts`).
  *
  * They are built from what the compiler checks, so they cannot drift from it: its key lists name
  * each document's properties (a key left out or added is a type error here), and a value the
@@ -39,6 +39,7 @@ import {
   TriggerSchema,
 } from "../contracts.js";
 import { AGENT_PLUGIN_KEYS } from "./agent-plugin.js";
+import { AgentEnvironmentSchema } from "./environment.js";
 import { DELEGATE_NAME_PATTERN } from "../definition/delegate.js";
 import {
   AGENT_KEYS,
@@ -54,7 +55,7 @@ import { SANDBOX_TOOL_NAMES } from "../utils/sandbox.js";
 import { ENGINE_BLOCK_NAMES } from "../engine/names.js";
 
 /** The kinds of file an agent folder has a JSON Schema document for. */
-export const AGENT_FOLDER_SCHEMA_KINDS = ["agent-md", "trigger-md", "runtime", "tool", "mcp", "flow", "agent-plugin-md", "agent-plugin-runtime"] as const;
+export const AGENT_FOLDER_SCHEMA_KINDS = ["agent-md", "trigger-md", "runtime", "tool", "mcp", "flow", "agent-plugin-md", "environment"] as const;
 export type AgentFolderSchemaKind = (typeof AGENT_FOLDER_SCHEMA_KINDS)[number];
 
 type Json = Record<string, unknown>;
@@ -95,12 +96,11 @@ function fromZod(schema: z.ZodType, defs: Json, description?: string): Json {
  * core plugin `nylorun-files` (protocol 22), as `agent-md.7.json`, as did `agent-plugin-md.json`, as
  * `agent-plugin-md.1.json`, then `effort` (Host feature `model-effort`), as `agent-md.8.json` and
  * `agent-plugin-md.2.json`, then `engine.programmaticTools` (Host feature `programmatic-tools`), as
- * `agent-md.9.json`, and the agent plugin folder's `runtime.json` its harness's
- * `programmaticTools`, as `agent-plugin-runtime.1.json`;
+ * `agent-md.9.json`; an agent plugin's took `harness` and `roles`, as `agent-plugin-md.3.json`;
  * `runtime.json` took a secret slot's `toolPrefix` (Host feature `secret-routing`), published as
  * `runtime.1.json`, then `limits.triggers`, as `runtime.2.json`.
  */
-const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 9, runtime: 3, "agent-plugin-md": 2, "agent-plugin-runtime": 2 };
+const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 9, runtime: 3, "agent-plugin-md": 3 };
 
 /** One document: its `$id` from its kind, then the body, then the `$defs` its parts named. */
 function document(kind: AgentFolderSchemaKind, title: string, description: string, body: Json, defs: Json): Json {
@@ -272,6 +272,7 @@ function agentMd(): Json {
  */
 function agentPluginMd(): Json {
   const base = agentMd() as Json & { properties: Record<string, Json>; $defs?: Json };
+  const defs = { ...((base.$defs ?? {}) as Json) };
   const entry: Json = {
     type: "object",
     properties: {
@@ -284,6 +285,7 @@ function agentPluginMd(): Json {
   };
   const properties: Properties<typeof AGENT_PLUGIN_KEYS> = {
     ...(Object.fromEntries(AGENT_PLUGIN_KEYS.map((key) => [key, base.properties[key]!])) as Properties<typeof AGENT_PLUGIN_KEYS>),
+    harness: fromZod(RuntimeHarnessSchema, defs, "The harness that runs the loop (id), its own settings (loop), and toolSearch and programmaticTools"),
     plugins: {
       type: "array",
       items: {
@@ -305,29 +307,21 @@ function agentPluginMd(): Json {
   return document(
     "agent-plugin-md",
     "Nylorun agent plugin: AGENT.md frontmatter",
-    "The frontmatter of an agent plugin folder's AGENT.md (a folder with plugin.json at its root); the body below it is the instructions. Its Runtime Configuration is runtime.json",
+    "The frontmatter of an agent plugin folder's AGENT.md (a folder with environment.json or plugin.json at its root); the body below it is the instructions. Its computer is environment.json",
     { type: "object", properties, required: ["name", "description"], additionalProperties: false },
-    (base.$defs ?? {}) as Json,
+    defs,
   );
 }
 
-/** An agent plugin's `runtime.json`: the Runtime Configuration, the runtime section with `harness` and `roles`. */
-function agentPluginRuntime(): Json {
-  const base = runtime() as Json & { properties: Record<string, Json>; $defs?: Json };
-  const defs = { ...((base.$defs ?? {}) as Json) };
-  const { $schema: _dialect, $id: _id, title: _title, description: _description, $defs: _defs, ...body } = base;
+/** `environment.json`: the agent's computer (`environment.ts`). */
+function environment(): Json {
+  const defs: Json = {};
+  const body = fromZod(AgentEnvironmentSchema, defs) as Json & { properties: Json };
   return document(
-    "agent-plugin-runtime",
-    "Nylorun agent plugin: runtime.json",
-    "An agent plugin folder's runtime.json: its Runtime Configuration, the runtime section of the agent manifest with the harness that runs the loop (harness) and the models of its roles (roles)",
-    {
-      ...body,
-      properties: {
-        ...base.properties,
-        harness: fromZod(RuntimeHarnessSchema, defs, "The harness that runs the loop (id), its own settings (loop), and toolSearch and outputs"),
-        roles: fromZod(AgentRolesSchema, defs, "The model of each role a session may be opened with: <role>: <provider>/<model>"),
-      },
-    },
+    "environment",
+    "Nylorun agent folder: environment.json",
+    "The computer an agent needs: its image, network, setup, variables, the keys its commands use (names and hosts, never values) and its size",
+    { ...body, properties: { ...body.properties, $schema: SCHEMA_KEY } },
     defs,
   );
 }
@@ -494,7 +488,7 @@ const BUILD: Record<AgentFolderSchemaKind, () => Json> = {
   mcp,
   flow,
   "agent-plugin-md": agentPluginMd,
-  "agent-plugin-runtime": agentPluginRuntime,
+  environment,
 };
 
 /**

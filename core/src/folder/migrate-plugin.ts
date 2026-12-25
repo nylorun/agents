@@ -1,8 +1,8 @@
 /**
  * `agent-folder/1`–`4` → an agent plugin folder: the Runtime plugins that keep what the root agent
- * gets, in `AGENT.md`'s `plugins:`, and its harness settings and roles in `runtime.json`, the
- * Runtime Configuration. `nylorun migrate folder <dir> --to plugin` runs it on the root's
- * `AGENT.md` and `runtime.json` and adds `plugin.json`, then checks the folder before it writes.
+ * gets, in `AGENT.md`'s `plugins:`, with its harness settings and roles, and its computer in
+ * `environment.json`, which replaces `runtime.json`. `nylorun migrate folder <dir> --to plugin`
+ * runs it on the root's files and adds `plugin.json`, then checks the folder before it writes.
  *
  * - `format` goes; `plugin.json` names the folder an Agent Plugin, with the agent's name.
  * - `agent-folder/3` and `4`: `plugins:` and `mcpServers.nylorun` → `plugins:` entries, each
@@ -10,17 +10,19 @@
  * - `agent-folder/1` and `2`: the plugins `migrate-v3.ts` writes for the same declarations
  *   (format 1 declares every engine feature by default), and `memory`'s settings, read-only access
  *   and `index: false` among them, in `nylorun-memory`'s entry.
- * - `harness` → `runtime.json`'s `harness.id`; `loop` (less plan, connections and ask) →
- *   `harness.loop`; `engine.toolSearch` and `engine.outputs` → `harness.toolSearch` and
- *   `harness.outputs`; `roles` → `roles`; `runtime.json`'s `selfWake` → `nylorun-triggers`.
+ * - `harness` → `harness.id`; `loop` (less plan, connections and ask) → `harness.loop`;
+ *   `engine.toolSearch` → `harness.toolSearch`; `runtime.json`'s `selfWake` → `nylorun-triggers`,
+ *   and the rest of it → `environment.json`.
  * - Each plugin vendored under `plugins/<name>/` joins `plugins:` by name.
  *
- * It stops on what an agent plugin can't say: a replaced wording (`engine.instructions`).
+ * It stops on what an agent plugin can't say: a replaced wording (`engine.instructions`), and what
+ * `runtime.json` sets that is not the agent's computer.
  * Subagent folders (`agents/<id>/`) and flows are the caller's to refuse.
  */
 import { Document, isMap, parseDocument, YAMLMap, YAMLSeq } from "yaml";
 import { SANDBOX_TOOL_NAMES } from "../utils/sandbox.js";
 import { PLUGIN_NAMES, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
+import { ENVIRONMENT_FILE, environmentOfRuntime } from "./environment.js";
 import { v3Declarations } from "./v3.js";
 import { PLUGIN_LOOP_SETTINGS } from "../definition/agent-plugin.js";
 import { AGENT_PLUGINS_PLUGIN_SCHEMA } from "../definition/agent-plugins.js";
@@ -29,7 +31,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => value !==
 
 /** A folder's root files, migrated, or why they can't be. */
 export type FolderPluginEdit =
-  | { readonly ok: true; readonly agentMd: string; readonly runtimeJson?: string; readonly pluginJson: string }
+  | { readonly ok: true; readonly agentMd: string; readonly environmentJson?: string; readonly pluginJson: string }
   | { readonly ok: false; readonly reason: string };
 
 function split(text: string): { front: string; body: string; eol: string; bom: string } | undefined {
@@ -75,8 +77,8 @@ function pluginsOfDeclarations(data: Record<string, unknown>, engine: Record<str
 }
 
 /**
- * Migrates a folder's root `AGENT.md` and `runtime.json` to an agent plugin's, with the
- * `plugin.json` it adds. `format` is the folder's (1 to 4), `computer` whether its runtime has
+ * Migrates a folder's root `AGENT.md` and `runtime.json` to an agent plugin's `AGENT.md` and
+ * `environment.json`, with the `plugin.json` it adds. `format` is the folder's (1 to 4), `computer` whether its runtime has
  * one, and `vendored` the plugins under `plugins/<name>/`.
  */
 export function folderPluginEdit(input: {
@@ -116,7 +118,7 @@ export function folderPluginEdit(input: {
     kept = declared.plugins.map((plugin) => ({ name: plugin.name, tools: plugin.tools }));
   } else kept = pluginsOfDeclarations(data, engine, runtime?.selfWake === true);
 
-  // runtime.json: the Runtime Configuration's harness and roles.
+  // AGENT.md's harness and roles.
   const loop = isObject(data.loop)
     ? Object.fromEntries(Object.entries(data.loop).filter(([key]) => !(PLUGIN_LOOP_SETTINGS as readonly string[]).includes(key)))
     : {};
@@ -126,20 +128,17 @@ export function folderPluginEdit(input: {
     ...(typeof engine.toolSearch === "boolean" ? { toolSearch: engine.toolSearch } : {}),
     ...(typeof engine.programmaticTools === "boolean" ? { programmaticTools: engine.programmaticTools } : {}),
   };
-  const roles = isObject(data.roles) ? data.roles : undefined;
-  let runtimeJson = input.runtimeJson;
-  if (runtime !== undefined || Object.keys(harness).length > 0 || roles !== undefined) {
-    const { selfWake: _selfWake, harness: _harness, roles: _roles, ...rest } = runtime ?? { kind: "none" };
-    const next = {
-      ...rest,
-      ...(Object.keys(harness).length === 0 ? {} : { harness }),
-      ...(roles === undefined ? {} : { roles }),
-    };
-    runtimeJson = `${JSON.stringify(next, null, 2)}\n`;
+  let environmentJson: string | undefined;
+  if (runtime !== undefined) {
+    const { selfWake: _selfWake, ...rest } = runtime;
+    const stands = environmentOfRuntime(rest);
+    if ("left" in stands) return { ok: false, reason: `runtime.json sets ${stands.left.join(", ")}, which ${ENVIRONMENT_FILE} doesn't hold: move or remove it first` };
+    if (input.computer) environmentJson = `${JSON.stringify(stands.environment, null, 2)}\n`;
   }
 
   // AGENT.md's frontmatter, edited in place: comments and the other keys stay as they are.
-  for (const key of ["format", "memory", "loop", "engine", "harness", "roles"]) doc.delete(key);
+  for (const key of ["format", "memory", "loop", "engine", "harness"]) doc.delete(key);
+  if (Object.keys(harness).length > 0) doc.set("harness", doc.createNode(harness));
   const servers = doc.get("mcpServers", true);
   if (isMap(servers)) {
     servers.delete(RUNTIME_SERVER);
@@ -171,5 +170,5 @@ export function folderPluginEdit(input: {
     null,
     2,
   )}\n`;
-  return { ok: true, agentMd, ...(runtimeJson === undefined ? {} : { runtimeJson }), pluginJson };
+  return { ok: true, agentMd, ...(environmentJson === undefined ? {} : { environmentJson }), pluginJson };
 }

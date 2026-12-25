@@ -3,6 +3,25 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](../compatibility.md).
 
+# environment.json replaces runtime.json
+
+**Breaking.** An agent plugin folder says the agent's computer in `environment.json`, and
+`runtime.json` there is refused (`runtime_json_replaced`). Agents already published keep running:
+a version keeps the manifest it compiled to. `agent-folder/1` to `4` folders still read
+`runtime.json`; `nylorun migrate folder <dir> --to plugin` moves one over.
+
+| Before (`runtime.json`)                     | Now                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------ |
+| `kind: "pod"`                               | An `environment.json`, which may be `{}`                                 |
+| `network: { allowedHosts: [...] }`          | `network: { access: "limited", allowedHosts: [...] }`, `off` or `open`   |
+| `setup: [{ command }]`                      | `setup`, one shell script                                                |
+| `storage`                                   | `resources.disk`                                                         |
+| `secrets` of type `environment_secret`      | `credentials: [{ name, hosts }]`                                         |
+| `harness`, `roles`                          | `harness` and `roles` in `AGENT.md`                                      |
+| `lifecycle`, `limits`                       | Settings of the Runtime, not the folder                                  |
+
+See [environment.json](../build/agent-manifests.md#environmentjson).
+
 # Every file is a session's (protocol 23)
 
 **Breaking.** A file always belongs to one session: an upload names it. Definition files (an

@@ -51,8 +51,8 @@ Runtime.
 With --to plugin, makes an agent-folder/1-4 folder an agent plugin, which compiles to agent manifest
 v9: it adds plugin.json, AGENT.md's plugins: lists the Runtime plugins that keep what the root agent
 gets (each with the tools it leaves on, nylorun-memory with its settings, read-only memory among
-them) and the plugins vendored under plugins/, and runtime.json takes the harness settings (harness.id,
-harness.loop, harness.toolSearch, harness.outputs) and roles. An agent-folder/3 or 4 folder must
+them), the plugins vendored under plugins/, and the harness settings (harness.id, harness.loop,
+harness.toolSearch), and environment.json, the agent's computer, replaces runtime.json. An agent-folder/3 or 4 folder must
 compile to the same agent manifest, and so the same loop manifest hash; an agent-folder/1 or 2 folder,
 whose words become the plugins', must keep every agent's tools and its memory settings. It writes
 nothing otherwise, nor for a flow, subagent folders (migrate them to agent-folder/4 first) or a replaced
@@ -311,16 +311,13 @@ async function migrateToPlugin(deps: StackDeps, dir: string): Promise<number> {
   });
   if (!edit.ok) throw new CliError(`${join(where, AGENT_FOLDER_FILE)}: ${edit.reason}. Nothing was written.`, 1);
   const writes = new Map<string, string>([[AGENT_FOLDER_FILE, edit.agentMd], ["plugin.json", edit.pluginJson]]);
-  if (edit.runtimeJson !== undefined && edit.runtimeJson !== runtimeJson) {
-    if (runtimeJson !== undefined && /"extends"\s*:/.test(runtimeJson))
-      throw new CliError(`${join(where, "runtime.json")} extends another file: move its harness settings and roles by hand. Nothing was written.`, 1);
-    writes.set("runtime.json", edit.runtimeJson);
-  }
+  if (edit.environmentJson !== undefined) writes.set("environment.json", edit.environmentJson);
   if (pack.files.has("plugin.json")) throw new CliError(`${join(where, "plugin.json")} exists already: remove it, or name the format in AGENT.md. Nothing was written.`, 1);
 
   // The folder as it would be, compiled and compared before anything is written.
   const encoder = new TextEncoder();
   const files = new Map(pack.files);
+  files.delete("runtime.json");
   for (const [path, text] of writes) {
     const bytes = encoder.encode(text);
     files.set(path, { size: bytes.byteLength, read: async () => bytes });
@@ -348,6 +345,10 @@ async function migrateToPlugin(deps: StackDeps, dir: string): Promise<number> {
   for (const [path, text] of writes) {
     await writeFile(join(dir, ...path.split("/")), text);
     deps.out(`wrote ${join(where, path)}`);
+  }
+  if (runtimeJson !== undefined) {
+    await unlink(join(dir, "runtime.json"));
+    deps.out(`removed ${join(where, "runtime.json")}`);
   }
   deps.out(
     format >= 3

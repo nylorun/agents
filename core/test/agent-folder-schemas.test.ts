@@ -7,6 +7,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { RuntimeSectionSchema, TriggerSchema } from "../src/contracts.js";
 import {
   AGENT_FOLDER_SCHEMA_KINDS,
+  AgentEnvironmentSchema,
   agentFolderJsonSchemas,
   compileAgentFolder,
   folderTextPaths,
@@ -181,7 +182,7 @@ describe("agent folder JSON Schemas", () => {
   it("are published at the $id the compiler takes in $schema and nylorun init maps", () => {
     // AGENT.md gained `model`, then `engine`, then `engine.triggers`: revision 3;
     // runtime.json a slot's `toolPrefix`, then `limits.triggers`: revision 2.
-    const revision: Record<string, string> = { "agent-md": ".9", runtime: ".3", "agent-plugin-md": ".2", "agent-plugin-runtime": ".2" };
+    const revision: Record<string, string> = { "agent-md": ".9", runtime: ".3", "agent-plugin-md": ".3" };
     for (const kind of AGENT_FOLDER_SCHEMA_KINDS)
       expect(SCHEMAS[kind].$id).toBe(`https://docs.nylorun.com/schemas/agent-folder/v1/${kind}${revision[kind] ?? ""}.json`);
     for (const [kind, urls] of Object.entries(SCHEMA_URLS)) expect(urls[0], kind).toBe(SCHEMAS[kind as keyof typeof SCHEMA_URLS].$id);
@@ -221,7 +222,7 @@ describe("agent folder JSON Schemas", () => {
     }
     // An agent plugin's files have their own kinds, checked below, and a tool file next.
     expect(new Set(validateFolder({ ...ORDERS, ...PIPELINE }).map((item) => item.kind))).toEqual(
-      new Set(AGENT_FOLDER_SCHEMA_KINDS.filter((kind) => !kind.startsWith("agent-plugin-") && kind !== "tool")),
+      new Set(AGENT_FOLDER_SCHEMA_KINDS.filter((kind) => !kind.startsWith("agent-plugin-") && kind !== "environment" && kind !== "tool")),
     );
   });
 
@@ -242,7 +243,7 @@ describe("agent folder JSON Schemas", () => {
     ]);
   });
 
-  it("validate an agent plugin's AGENT.md and runtime.json that compile, and refuse what the compiler refuses", () => {
+  it("validate an agent plugin's AGENT.md and environment.json that compile, and refuse what the compiler refuses", () => {
     const files = {
       "plugin.json": JSON.stringify({ name: "triage", description: "Sorts the inbox." }),
       "AGENT.md": `---
@@ -253,28 +254,33 @@ plugins:
   - nylorun-memory: { access: read_only, instructions: Remember the queues. }
   - nylorun-sandbox: { tools: [read, grep, glob] }
   - nylorun-plan
+harness: { loop: { compaction: { threshold: 40000 } }, toolSearch: true }
+roles: { builder: anthropic/claude-opus-4-1 }
 ---
 Sort the inbox.
 `,
-      "runtime.json": JSON.stringify({
-        $schema: `${FOLDER_SCHEMAS}agent-plugin-runtime.json`,
-        kind: "pod",
-        harness: { loop: { compaction: { threshold: 40000 } }, toolSearch: true, outputs: true },
-        roles: { builder: "anthropic/claude-opus-4-1" },
+      "environment.json": JSON.stringify({
+        $schema: `${FOLDER_SCHEMAS}environment.json`,
+        image: "ghcr.io/nylorun/computer-browser:1",
+        network: { access: "limited", allowedHosts: ["mail.example.com"] },
+        credentials: [{ name: "MAIL_KEY", hosts: ["mail.example.com"] }],
+        resources: { memory: "2GiB" },
       }),
     };
     const compiled = compile(files);
     expect(compiled.diagnostics.filter((item) => item.severity !== "note")).toEqual([]);
     expect(compiled.compiler).toBe("agent-plugin/1");
     expect(schemaErrors(SCHEMAS["agent-plugin-md"], instanceOf("agent-plugin-md", files["AGENT.md"]))).toEqual([]);
-    expect(schemaErrors(SCHEMAS["agent-plugin-runtime"], JSON.parse(files["runtime.json"]))).toEqual([]);
+    expect(schemaErrors(SCHEMAS.environment, JSON.parse(files["environment.json"]))).toEqual([]);
     const refused: [AgentFolderSchemaKind, unknown][] = [
       ["agent-plugin-md", { name: "a", description: "A.", format: "agent-folder/4" }],
       ["agent-plugin-md", { name: "a", description: "A.", memory: { access: "read_only" } }],
       ["agent-plugin-md", { name: "a", description: "A.", plugins: [{ "nylorun-sandbox": { tools: ["read"] }, "nylorun-plan": {} }] }],
       ["agent-plugin-md", { name: "a", description: "A.", plugins: [{ "nylorun-plan": { bogus: true } }] }],
-      ["agent-plugin-runtime", { kind: "pod", harness: { bogus: true } }],
-      ["agent-plugin-runtime", { kind: "pod", roles: { Builder: "anthropic/claude-opus-4-1" } }],
+      ["agent-plugin-md", { name: "a", description: "A.", harness: { bogus: true } }],
+      ["agent-plugin-md", { name: "a", description: "A.", roles: { Builder: "anthropic/claude-opus-4-1" } }],
+      ["environment", { kind: "pod" }],
+      ["environment", { network: { access: "some" } }],
     ];
     for (const [kind, instance] of refused) expect(schemaErrors(SCHEMAS[kind], instance), `${kind} ${JSON.stringify(instance)}`).not.toEqual([]);
   });
@@ -329,7 +335,7 @@ Sort the inbox.
     expect(keysOf(SCHEMAS.tool)).toEqual(sorted([...TOOL_KEYS, "$schema"]));
     expect(keysOf(SCHEMAS.mcp)).toEqual(sorted(MCP_KEYS));
     expect(keysOf(SCHEMAS["agent-plugin-md"])).toEqual(sorted([...AGENT_PLUGIN_KEYS]));
-    expect(keysOf(SCHEMAS["agent-plugin-runtime"])).toEqual(sorted([...Object.keys(RuntimeSectionSchema.shape), "$schema", "extends", "harness", "roles"]));
+    expect(keysOf(SCHEMAS.environment)).toEqual(sorted(Object.keys(AgentEnvironmentSchema.shape)));
     expect(keysOf(defsOf("mcp").McpServer)).toEqual(sorted(SERVER_KEYS));
 
     const flow = defsOf("flow");

@@ -227,7 +227,7 @@ so the model's tool list is the same at every step. When tools are deferred,
 an agent's own tool named `tool_search` or `tool_call` fails the turn.
 
 An `agent-folder/2` or later folder, and an agent plugin, turn tool search on
-with `engine.toolSearch: true` (an agent plugin's `runtime.json`:
+with `engine.toolSearch: true` (an agent plugin's
 `harness.toolSearch`); without it, MCP tools are deferred only where
 `deferred` says so, and a session past the threshold records an
 `engine.diagnostic` event (`mcp_tools_inline`). See
