@@ -1,0 +1,20 @@
+[package]
+name = "nylorun-log"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The event log of Nylorun's local Runtime: s2-lite on a folder, behind a key"
+
+[dependencies]
+axum = "0.8"
+bytesize = "2"
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
+s2-lite = "=0.60.1"
+slatedb = "0.18"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt-multi-thread", "sync"] }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 4

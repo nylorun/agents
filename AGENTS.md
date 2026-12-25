@@ -14,6 +14,7 @@ when changing it. Setup and the contributor loop are in [CONTRIBUTING.md](CONTRI
 | `plugins/` | The Runtime's own Agent Plugins, one folder per capability (`nylorun-memory`, `nylorun-sandbox`, ...), each a plain Agent Plugins 1.0 package: `plugin.json`, `mcp.json` and `skills/` |
 | `runtime/` | The runtime image (`runtime/Dockerfile`): the `runtime`, `gateway` and `harness` containers |
 | `runtime/server/` | `@nylorun/runtime`: the Runtime Host, execution and persistence. Session Store migrations are in `src/store/postgres/drizzle/` |
+| `runtime/local/` | `@nylorun/local` (private): the local Runtime behind `nylorun run` and `nylorun serve`, bundled into the CLI. `log/` is its event log program (Rust). It reuses `runtime/server/src/{model,mcp,sandbox}` from source |
 | `studio/` | Studio server and dashboard (the `studio` image; a private workspace) |
 | `sandboxes/` | The sandboxes service (Go, the `sandboxes` image) and the computer agent |
 | `images/` | Other container images (`images/computer/`), each with a `smoke.sh` |

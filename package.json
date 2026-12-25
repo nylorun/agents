@@ -10,6 +10,7 @@
     "sdks/agents",
     "sdks/admin",
     "runtime/server",
+    "runtime/local",
     "studio",
     "cli/nylorun",
     "cli/legacy",

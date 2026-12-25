@@ -28,6 +28,7 @@ COPY harness/package.json harness/
 COPY sdks/agents/package.json sdks/agents/
 COPY sdks/admin/package.json sdks/admin/
 COPY runtime/server/package.json runtime/server/
+COPY runtime/local/package.json runtime/local/
 COPY studio/package.json studio/
 COPY cli/nylorun/package.json cli/nylorun/
 COPY cli/legacy/package.json cli/legacy/

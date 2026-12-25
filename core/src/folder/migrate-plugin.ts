@@ -117,6 +117,8 @@ export function folderPluginEdit(input: {
     if (!declared) return { ok: false, reason: errors[0] ?? "plugins is not valid" };
     kept = declared.plugins.map((plugin) => ({ name: plugin.name, tools: plugin.tools }));
   } else kept = pluginsOfDeclarations(data, engine, runtime?.selfWake === true);
+  // environment.json turns the shell and file tools on: an agent that had none says so.
+  if (input.computer && !kept.some(({ name }) => name === "nylorun-sandbox")) kept.push({ name: "nylorun-sandbox", tools: [] });
 
   // AGENT.md's harness and roles.
   const loop = isObject(data.loop)

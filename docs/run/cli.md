@@ -24,6 +24,15 @@ version.
 | [`tenant`](#tenant) | Management API | A management key |
 | [`local`](#local) | Docker and kubectl on this machine | None |
 
+## On this computer
+
+No Docker and no installation: see [Run on this computer](local.md).
+
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `run <agent folder> <instruction>` | `--model <provider>/<model>`, `--workspace <folder>`, `--localhost <port>` (repeats), `--env-file <file>`, `--allow-destructive`, `--json`, `--data <folder>`, `--computer stdio` | Runs the agent once and prints its answer; steps go to standard error. Exits 1 when the run fails. `-` reads the instruction from standard input. |
+| `serve [<project>]` | `--port <n>`, `--env-file <file>`, `--data <folder>`, `--exit-with-stdin` | Runs a project's agents behind an HTTP API on `127.0.0.1` and prints its port and key as one JSON line. |
+
 ## The installation
 
 | Command | Flags | Notes |

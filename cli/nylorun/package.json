@@ -23,7 +23,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "build": "npm run clean && node ../../scripts/check-typescript-version.mjs && tsc -p tsconfig.json",
+    "build": "npm run clean && node ../../scripts/check-typescript-version.mjs && tsc -p tsconfig.json && node ../../runtime/local/scripts/bundle.mjs dist/local",
     "clean": "node -e \"import('node:fs').then(({rmSync})=>rmSync('dist',{recursive:true,force:true}))\"",
     "check": "npm run build && npm test && node scripts/check-package.mjs",
     "test": "vitest run --passWithNoTests",

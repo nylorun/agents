@@ -34,6 +34,7 @@ for (const path of [
   "dist/cli.js",
   "dist/nylo.js",
   "dist/stack/index.js",
+  "dist/local/index.js",
   "dist/client/tenant.js",
   "dist/client/model/configure.js",
   "README.md",
