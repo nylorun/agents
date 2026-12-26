@@ -1,5 +1,15 @@
 # @nylorun/core
 
+## 0.80.0-beta
+
+### Minor Changes
+
+- e4c7a8e: Local agents now run MCP tools autonomously by default (explicit `tool-policy.json` rules still apply when configured), and `environment.json` and `POST /v1/sessions` accept optional `repositories` (`git_repository`) cloned into `/workspace` with automatic limited-network host allowing and `GITHUB_TOKEN` support. Schema: `agent-folder/v1/environment.1.json`.
+
+### Patch Changes
+
+- 9172dd8: Error messages no longer name commands that were removed: a refused `"kind": "virtual"` says what to set, and a missing connection names the variables to set. The README of `nylorun init --example` runs the folder by the path it was made at.
+
 ## 0.79.2-beta
 
 ### Patch Changes

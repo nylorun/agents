@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.89.1-beta
+
+### Patch Changes
+
+- Carry the released core.
+- Carry the released harness.
+- Updated dependencies [9172dd8]
+- Updated dependencies [e4c7a8e]
+- Updated dependencies
+  - @nylorun/core@0.80.0-beta
+  - @nylorun/harness@0.46.3-beta
+
 ## 0.89.0-beta
 
 ### Minor Changes
