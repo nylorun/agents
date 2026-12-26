@@ -18,7 +18,7 @@
     "@nylorun/core": "file:../../core",
     "@nylorun/harness": "file:../../harness",
     "@s2-dev/streamstore": "0.33.1",
-    "hono": "^4.13.18",
+    "hono": "^4.13.28",
     "zod": "^4.6.7"
   },
   "devDependencies": {
