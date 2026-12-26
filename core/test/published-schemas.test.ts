@@ -48,11 +48,12 @@ const PINNED: Record<string, string> = {
   "https://docs.nylorun.com/schemas/agent-manifest/v9.5.json": "2cad5a2f62c85bd5a570245f90137f1ae9488fedce49c9c7efbd01f6e73ba816",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.9.json": "1e6a848ecc3dd3afb645d1e1201874d9672933f3b6e7decea80c1978b3eaea3d",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.3.json": "55da41854122af63ec89e1a3eff12b69932b09057ac891e2f4e1a06727f69a98",
-  "https://docs.nylorun.com/schemas/agent-folder/v1/environment.json": "4ccdb502c01ef596529c2a0d20c0510733bc4feb419758d4c4350b5c99ba6c6b",
+  "https://docs.nylorun.com/schemas/agent-folder/v1/environment.1.json": "dbdc861c2b8dc0bc9eb25a59edb4b01467a6ccb44fb990d01b45b6b058e92087",
 };
 
 /** `$id`s published before and no longer built: never published again, with any content. */
 const RETIRED = [
+  "https://docs.nylorun.com/schemas/agent-folder/v1/environment.json",
   "https://docs.nylorun.com/schemas/agent-folder/v1/flow.json",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.2.json",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-runtime.2.json",

@@ -48,8 +48,8 @@ own computer or any OpenAI-compatible server, name it `custom/<model>` and set `
 
 ## Approvals
 
-An MCP tool that says it is destructive (`destructiveHint`) waits for a person, and every other call
-runs. `tool-policy.json` in the agent's folder says otherwise, tool by tool:
+MCP tool calls run autonomously by default, matching server Runtimes. Optional `tool-policy.json` in
+the agent's folder overrides individual calls, tool by tool:
 
 ```json
 {
@@ -67,8 +67,8 @@ matches a call decides: `deny` never runs it, `ask` waits for a person and `allo
 its folder had when it began.
 
 Under `nylorun serve`, a person answers a waiting call. `nylorun run` has nobody to ask, so it refuses
-the call, or runs it with `--allow-destructive`. A server Runtime doesn't read `tool-policy.json`: its
-rules are the Tenant's.
+a call that matches an `ask` rule, or runs it with `--allow-destructive`. A server Runtime doesn't read
+`tool-policy.json`: its rules are the Tenant's.
 
 ## An HTTP API
 
@@ -84,14 +84,19 @@ Every request carries the key as `Authorization: Bearer <key>`. Set `NYLORUN_SER
 | Request | What it does |
 | --- | --- |
 | `GET /v1/agents` | The project's agents with their `rules` and `version`, or what is wrong with each. `?folder=<path>` asks about one folder |
-| `POST /v1/sessions` | Starts a session: `agent` or `folder`, `message`, and optionally `model`, `workspace`, `ports` |
-| `GET /v1/sessions`, `GET /v1/sessions/{id}` | Sessions, with their `status` (`running`, `waiting`, `idle`, `failed`), open approvals (`asks`) and last `answer` |
+| `POST /v1/sessions` | Starts a session: `agent` or `folder`, `message`, and optionally `model`, `workspace`, `ports`, `repositories` |
+| `GET /v1/sessions`, `GET /v1/sessions/{id}` | Sessions, with their `status` (`running`, `waiting`, `idle`, `failed`), `repositories`, open approvals (`asks`) and last `answer` |
 | `GET /v1/sessions/{id}/events` | Every event, then each new one, as server-sent events. `?after=<n>` starts later |
 | `POST /v1/sessions/{id}/messages` | Sends `message`; one sent during a turn joins it at its next step |
-| `POST /v1/sessions/{id}/answers` | Answers an approval: `id` (its `effectId`) and `approved`. With `always`, an approved tool also runs from now on, by a rule added to the agent's `tool-policy.json`; not for a call that a rule asks about |
+| `POST /v1/sessions/{id}/answers` | Answers a waiting rule: `id` (its `effectId`) and `approved`. With `always`, an approved tool also runs from now on, by a rule added to the agent's `tool-policy.json`; not for a call that a rule asks about |
 | `POST /v1/sessions/{id}/cancel` | Stops the turn |
 | `GET /v1/sessions/{id}/files/{file}` | A file the agent shared, by its `artifactId` |
 | `DELETE /v1/sessions/{id}` | Deletes the session, its computer and its own workspace |
+
+`environment.json` and `POST /v1/sessions` both accept optional `repositories` (up to 10
+`{ type: "git_repository", url, ref?, path? }` entries). When network access is `limited`,
+repository hosts are allowed automatically, and `GITHUB_TOKEN` is forwarded to `github.com` when
+present.
 
 An agent's `version` changes with anything it runs: its instructions, plugins, skills, schemas or computer.
 A session has the version it began with.

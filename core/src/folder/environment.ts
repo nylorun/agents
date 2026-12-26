@@ -27,6 +27,44 @@ const fields = RuntimeSectionSchema.shape;
 const resources = fields.resources.unwrap().shape;
 const secret = EnvironmentSecretSlotSchema.options[0].shape;
 
+export const MAX_REPOSITORIES = 10;
+
+/** `https://host/owner/name(.git)`: a host name, a path of safe segments, nothing else. */
+const REPOSITORY_URL_PATTERN = /^https:\/\/[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+(\/[A-Za-z0-9._~-]+){1,8}\/?$/;
+const REPOSITORY_REF_PATTERN = /^[A-Za-z0-9._/+-]{1,200}$/;
+const REPOSITORY_PATH_SEGMENT = /^[A-Za-z0-9._-]{1,100}$/;
+
+function isSafeRef(ref: string): boolean {
+  if (/^[0-9a-f]{40}$/.test(ref)) return true;
+  return REPOSITORY_REF_PATTERN.test(ref) && !ref.startsWith("-") && !ref.includes("..") && !ref.includes("//") && !ref.includes("@{") && !ref.endsWith(".") && !ref.endsWith("/");
+}
+
+function isSafeWorkspacePath(path: string): boolean {
+  const clean = path.replace(/\/+$/, "");
+  const segments = clean.split("/").slice(1);
+  return clean.startsWith("/workspace/") && segments.length >= 2 && segments.length <= 10 && segments.every((segment) => REPOSITORY_PATH_SEGMENT.test(segment) && segment !== "." && segment !== "..");
+}
+
+export const GitRepositorySchema = z.strictObject({
+  type: z.literal("git_repository"),
+  url: z
+    .string()
+    .regex(REPOSITORY_URL_PATTERN, "must be an https URL of a repository, such as https://github.com/acme/app, with no user, port, query or fragment")
+    .meta({ description: "An https URL of a repository, with no user, port, query or fragment" }),
+  ref: z
+    .string()
+    .refine(isSafeRef, "must be a branch, a tag or a 40-character commit")
+    .nullable()
+    .optional()
+    .meta({ description: "A branch, tag or 40-character commit; default branch when left out" }),
+  path: z
+    .string()
+    .refine(isSafeWorkspacePath, "must be a folder under /workspace, such as /workspace/app")
+    .optional()
+    .meta({ description: "Absolute destination under /workspace" }),
+});
+export type GitRepository = z.infer<typeof GitRepositorySchema>;
+
 export const AgentEnvironmentSchema = z.strictObject({
   $schema: z.string().optional(),
   image: fields.image.meta({ description: "The Linux image the computer starts from, such as ghcr.io/nylorun/computer-browser:1; the Runtime's small default when left out" }),
@@ -46,6 +84,19 @@ export const AgentEnvironmentSchema = z.strictObject({
     .optional()
     .meta({ description: "What the computer may reach; no site when left out" }),
   setup: z.string().min(1).optional().meta({ description: "A shell script run once on a new computer, in /workspace, before the agent's first command" }),
+  repositories: z
+    .array(GitRepositorySchema)
+    .max(MAX_REPOSITORIES)
+    .superRefine((repositories, ctx) => {
+      const seen = new Set<string>();
+      for (const [index, repo] of repositories.entries()) {
+        const clean = (repo.path ?? `/workspace/${repo.url.replace(/\/+$/, "").split("/").at(-1)?.replace(/\.git$/, "") ?? "repository"}`).replace(/\/+$/, "");
+        if (seen.has(clean)) ctx.addIssue({ code: "custom", path: [index, "path"], message: `${clean} is already used by another repository` });
+        seen.add(clean);
+      }
+    })
+    .optional()
+    .meta({ description: "Git repositories cloned into /workspace once when a session's computer starts" }),
   env: fields.env.meta({ description: "Plain variables every command gets; never a secret" }),
   credentials: z
     .array(

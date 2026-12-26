@@ -399,7 +399,7 @@ describe("environment.json", () => {
 
   it("is the agent's computer, and makes the folder an agent plugin with no plugin.json", () => {
     const result = folder({
-      $schema: "https://docs.nylorun.com/schemas/agent-folder/v1/environment.json",
+      $schema: "https://docs.nylorun.com/schemas/agent-folder/v1/environment.1.json",
       image: "ghcr.io/nylorun/computer-browser:1",
       network: { access: "limited", allowedHosts: ["staging.example.com"] },
       setup: "mkdir -p reports",

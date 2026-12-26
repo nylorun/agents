@@ -663,7 +663,7 @@ compiler leaves it out of the manifest. Each kind of file has a JSON Schema
 | `runtime.json`                             | [`/schemas/agent-folder/v1/runtime.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/runtime.3.json), or [`/schemas/runtime-manifest/v1.3.json`](https://docs.nylorun.com/schemas/runtime-manifest/v1.3.json) |
 | `mcp.json`                                 | [`/schemas/agent-folder/v1/mcp.json`](https://docs.nylorun.com/schemas/agent-folder/v1/mcp.json), or Agent Plugins' `mcp.schema.json`                                                                                  |
 | An agent plugin's `AGENT.md` frontmatter   | [`/schemas/agent-folder/v1/agent-plugin-md.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.3.json)                                                                                             |
-| `environment.json`                         | [`/schemas/agent-folder/v1/environment.json`](https://docs.nylorun.com/schemas/agent-folder/v1/environment.json) |
+| `environment.json`                         | [`/schemas/agent-folder/v1/environment.1.json`](https://docs.nylorun.com/schemas/agent-folder/v1/environment.1.json) |
 
 A Markdown file takes no `$schema`: the frontmatter schemas are for an editor
 that checks YAML frontmatter. A `$schema` that names another kind of file, or
@@ -961,7 +961,7 @@ Test the app at the address you are given.
 <!-- doc-test: folder qa environment.json -->
 ```json title="qa/environment.json"
 {
-  "$schema": "https://docs.nylorun.com/schemas/agent-folder/v1/environment.json",
+  "$schema": "https://docs.nylorun.com/schemas/agent-folder/v1/environment.1.json",
   "image": "ghcr.io/nylorun/computer-browser:1",
   "network": { "access": "limited", "allowedHosts": ["staging.example.com"] },
   "setup": "mkdir -p reports",

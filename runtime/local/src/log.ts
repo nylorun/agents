@@ -5,7 +5,7 @@
 import { S2, AppendInput, AppendRecord } from "@s2-dev/streamstore";
 import type { AgentManifest, ToolRule } from "@nylorun/core/contracts";
 import { applyUpdate, type McpFacts } from "@nylorun/core/harness-api";
-import type { AgentEnvironment } from "@nylorun/core/folder";
+import type { AgentEnvironment, GitRepository } from "@nylorun/core/folder";
 import { sha256, type Files } from "./files.js";
 
 const BASIN = "nylorun-local";
@@ -25,7 +25,7 @@ export interface Ask {
   /** The tool's own name on its server. */
   readonly tool?: string;
   readonly input: unknown;
-  /** What the agent's rule says of it. Left out when the tool itself says it is destructive. */
+  /** What the agent's rule says of it. */
   readonly reason?: string;
 }
 
@@ -49,6 +49,8 @@ export interface SessionState {
   version?: string;
   workspace: string;
   ports: number[];
+  /** Session-level Git repositories cloned into `/workspace`. */
+  repositories?: readonly GitRepository[];
   /** Whether its computer was made before. */
   computer: boolean;
   title?: string;

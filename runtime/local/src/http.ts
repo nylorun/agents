@@ -5,9 +5,11 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
+import { GitRepositorySchema, MAX_REPOSITORIES } from "@nylorun/core/folder";
 import { agentFolders, loadAgent } from "./agent.js";
 import type { Files } from "./files.js";
 import type { SessionLog } from "./log.js";
+import { mergeRepositories } from "./repositories.js";
 import type { Runtime } from "./runtime.js";
 import { LocalError } from "./settings.js";
 
@@ -20,6 +22,7 @@ const Create = z.strictObject({
   model: text.optional(),
   workspace: text.optional(),
   ports: z.array(z.number().int().min(1).max(65535)).optional(),
+  repositories: z.array(GitRepositorySchema).max(MAX_REPOSITORIES).optional(),
 });
 const Message = z.strictObject({ message: text });
 const Answer = z.strictObject({ id: text, approved: z.boolean(), always: z.boolean().optional() });
@@ -32,9 +35,10 @@ export function answerOf(log: SessionLog): string | undefined {
 }
 
 export function sessionView(runtime: Runtime, log: SessionLog) {
-  const { agent, folder, version, title, model, workspace, createdAt, asks, last, inbox } = log.state;
+  const { agent, folder, version, title, model, workspace, createdAt, asks, last, inbox, ports, environment, repositories } = log.state;
   const status = asks.length > 0 ? "waiting" : runtime.running(log) ? "running" : last?.status === "failed" ? "failed" : "idle";
-  return { id: log.id, agent, folder, version, title, model, workspace, createdAt, status, asks, queued: inbox.length, ...(last ? { last } : {}), answer: answerOf(log) };
+  const merged = mergeRepositories(environment.repositories, repositories);
+  return { id: log.id, agent, folder, version, title, model, workspace, ports, repositories: merged, createdAt, status, asks, queued: inbox.length, ...(last ? { last } : {}), answer: answerOf(log) };
 }
 
 export function api(runtime: Runtime, files: Files, project: string | undefined, key: string): Hono {

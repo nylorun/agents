@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { HARNESS_API_VERSION, HARNESS_LIMIT_DEFAULTS, HarnessApiError, memoryChannels, type ParamsOf } from "@nylorun/core/harness-api";
 import type { ToolRule } from "@nylorun/core/contracts";
 import type { SandboxToolName } from "@nylorun/core/define";
+import type { GitRepository } from "@nylorun/core/folder";
 import { createHarness, type HarnessExecutors, type HarnessRun } from "@nylorun/harness/api";
 import { createDurableCheckpoint } from "@nylorun/harness/run";
 import { prepareMcp } from "../../shared/src/mcp/prepare.js";
@@ -36,9 +37,9 @@ export interface RuntimeOptions {
   readonly computer: (session: { id: string; state: SessionState; report: (event: LogEvent) => void }) => SessionComputer;
   readonly removeComputer?: (id: string) => Promise<void>;
   /**
-   * A tool call that needs a person, by the agent's rules or since its tool says it is
-   * destructive: `ask` holds it for an answer; `allow` and `refuse` answer it, for a run nobody
-   * watches. A call a rule denies never runs.
+   * How an explicit `tool-policy.json` `ask` rule is handled: `ask` holds it for an answer;
+   * `allow` and `refuse` answer it, for a run nobody watches. Calls without a rule run
+   * autonomously by default; calls a rule denies never run.
    */
   readonly approvals: "ask" | "allow" | "refuse";
 }
@@ -53,6 +54,8 @@ export interface NewSession {
   readonly workspace?: string;
   /** The ports of this computer's localhost the agent may open. */
   readonly ports?: readonly number[];
+  /** Git repositories cloned into `/workspace` once when the session's computer starts. */
+  readonly repositories?: readonly GitRepository[];
 }
 
 const completed = (value: unknown) => ({ status: "completed" as const, outcome: { value } });
@@ -124,14 +127,13 @@ export async function startRuntime(options: RuntimeOptions) {
     dispatch();
   };
 
-  /** Whether an MCP call runs, asks or is refused: by the agent's strictest rule for it, else by what its tool says of itself. */
+  /** Whether an MCP call runs, asks or is refused: by the agent's strictest rule for it, else allowed autonomously. */
   const decide = ({ state: s }: SessionLog, { target, agent, input }: Effect): { effect: "allow" | "ask" | "deny"; reason?: string } => {
     if (target?.kind !== "mcp") return { effect: "allow" };
     const root = s.manifest.id;
     const rule = strictestRule(s.rules ?? [], { kind: "mcp", server: target.server, tool: target.tool, agent: agent?.id ?? root, ...(agent ? { root } : {}), input });
     if (rule) return { effect: rule.effect, reason: reasonOf(rule, `${s.agent}'s tool-policy.json`) };
-    const tool = s.mcp?.servers.find(({ name, agentId }) => name === target.server && agentId === agent?.id)?.tools.find(({ name }) => name === target.tool);
-    return { effect: tool?.annotations?.destructiveHint === true ? "ask" : "allow" };
+    return { effect: "allow" };
   };
 
   const intent = async (log: SessionLog, { effect, requestHash }: ParamsOf<"effect.intent">) => {
@@ -295,7 +297,7 @@ export async function startRuntime(options: RuntimeOptions) {
     sessions: () => [...sessions.values()],
     find,
     running: (log: SessionLog) => busy(log) || (log.state.turn !== undefined && log.state.asks.length === 0) || log.state.inbox.length > 0,
-    async create({ folder, message, model, workspace, ports = [] }: NewSession): Promise<SessionLog> {
+    async create({ folder, message, model, workspace, ports = [], repositories = [] }: NewSession): Promise<SessionLog> {
       const agent = await loadAgent(folder, files);
       const name = model ?? agent.model ?? keys.NYLORUN_MODEL;
       if (!name) throw new LocalError(400, "No model: name one in AGENT.md (model: <provider>/<model>), or set NYLORUN_MODEL in .env");
@@ -308,7 +310,7 @@ export async function startRuntime(options: RuntimeOptions) {
       const log = store.session(id);
       const { manifest, environment, headers, rules, version } = agent;
       await log.append(
-        { type: "session.created", agent: agent.name, folder: resolve(folder), model: name, workspace: place, ports: [...ports], manifest, environment, headers, rules, version },
+        { type: "session.created", agent: agent.name, folder: resolve(folder), model: name, workspace: place, ports: [...ports], ...(repositories.length > 0 ? { repositories: [...repositories] } : {}), manifest, environment, headers, rules, version },
         { type: "message.user", id: randomUUID(), text: message },
       );
       sessions.set(id, log);
