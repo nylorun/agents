@@ -129,8 +129,8 @@ async function setUpProject(root: string, folder: string, show: (path: string) =
   return notes;
 }
 
-/** The files `--example` adds, by path in the folder. */
-function exampleFiles(name: string): Record<string, string> {
+/** The files `--example` adds, by path in the folder, which is at `at`. */
+function exampleFiles(name: string, at: string): Record<string, string> {
   const mcp = {
     mcpServers: {
       orders: {
@@ -143,7 +143,7 @@ function exampleFiles(name: string): Record<string, string> {
   const readme = `# ${name}
 
 An agent folder (\`nylorun init --example\`). \`nylorun check\` compiles it, and
-\`nylorun run ${name} "<instruction>"\` runs it on this computer. Every file but this one is part of
+\`nylorun run ${at} "<instruction>"\` runs it on this computer. Every file but this one is part of
 the agent; the example ones are placeholders to replace or delete.
 
 - \`AGENT.md\`: the name and description (frontmatter), then the instructions.
@@ -177,7 +177,7 @@ export async function initCommand(deps: Terminal, args: readonly string[]): Prom
     )}\n---\nYou are ${name}. Write the agent's instructions here, in Markdown.\n${
       example ? "\nLook an order up with orders__get_order before you answer a question about it.\n" : ""
     }`,
-    ...(example ? exampleFiles(name) : {}),
+    ...(example ? exampleFiles(name, show(dir)) : {}),
   };
   for (const relativePath of Object.keys(files))
     if (existsSync(join(dir, relativePath))) throw new CliError(`${show(join(dir, relativePath))} exists already.`, 1);

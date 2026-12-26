@@ -142,7 +142,7 @@ describe("client.agents", () => {
     const { client, sent } = fake();
     const agent = Agent({ id: "builder" }).instructions("Build.");
     await expect(client.agents.publish({ agent, runtime: { kind: "virtual" } })).rejects.toThrow(
-      /runtime\.kind "virtual" was removed: every sandbox runs as a pod on Kubernetes\. Set it to "pod"/,
+      /runtime\.kind "virtual" was removed\. Set it to "pod"/,
     );
     await expect(
       client.agents.publish({ ...agentManifest({ agent, runtime: { kind: "pod" } }), runtime: { kind: "virtual" } }),

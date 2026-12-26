@@ -859,7 +859,7 @@ export const VIRTUAL_KIND_REMOVED = "virtual_sandbox_removed";
  */
 export function virtualKindRefusal(kind: unknown, where = "runtime.kind"): string | undefined {
   if (kind !== "virtual") return undefined;
-  return `${where} "virtual" was removed: every sandbox runs as a pod on Kubernetes. Set it to "pod" (the Runtime needs a cluster: \`nylorun local sandbox enable\`) or to "none" for an agent with no sandbox.`;
+  return `${where} "virtual" was removed. Set it to "pod" for an agent with a sandbox, or to "none" for one without.`;
 }
 
 const LABEL_KEY_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._/-]*[A-Za-z0-9])?$/;
