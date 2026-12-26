@@ -87,7 +87,7 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     expect(readFileSync(join(first.data, "workspaces", log.id, "count.txt"), "utf8")).toBe("once\n");
   });
 
-  it("holds a destructive MCP tool for an answer, and sends its key", async () => {
+  it("runs a destructive MCP tool autonomously without tool-policy.json, and sends its key", async () => {
     const mcp = await mcpServer("secret");
     closing.push(mcp.close);
     const folder = folderOf({
@@ -96,10 +96,8 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     });
     const { runtime } = await open((request) => (results(request) === 0 ? { tool: "delete_record", input: { id: "7" } } : "Deleted it."), { keys: { RECORDS_KEY: "secret" } });
     const log = await runtime.create({ folder, message: "Delete record 7" });
-    await until(() => log.state.asks.length > 0);
-    expect(mcp.calls).toEqual([]);
-    await runtime.answer(log, log.state.asks[0]!.effectId, true);
     expect(await ended(log)).toMatchObject({ status: "completed" });
+    expect(log.state.asks).toEqual([]);
     expect(mcp.calls).toEqual([{ id: "7" }]);
     expect(JSON.stringify([...log.state.transcript, log.state.headers])).not.toContain("secret");
   });
@@ -113,18 +111,15 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     });
   const deleting = (request: ModelRequest): Reply => (results(request) === 0 ? { tool: "delete_record", input: { id: "7" } } : "Done.");
 
-  it("runs a tool a person always allows, in that session and every later one", async () => {
+  it("allows an MCP tool across sessions once a rule allows it", async () => {
     const mcp = await mcpServer("k");
     closing.push(mcp.close);
-    const folder = recorder(mcp.url);
+    const folder = recorder(mcp.url, [{ effect: "allow", server: "records", tool: "delete_record" }]);
     const { runtime } = await open((request) => (request.messages.at(-1)!.role === "user" ? { tool: "delete_record", input: { id: "7" } } : "Done."));
     const log = await runtime.create({ folder, message: "Delete record 7" });
-    await until(() => log.state.asks.length > 0);
-    await runtime.answer(log, log.state.asks[0]!.effectId, true, true);
     await ended(log);
     await runtime.message(log, "Again");
     await until(() => mcp.calls.length === 2);
-    expect(JSON.parse(readFileSync(join(folder, "tool-policy.json"), "utf8"))).toEqual({ rules: [{ effect: "allow", server: "records", tool: "delete_record" }] });
     expect(await ended(await runtime.create({ folder, message: "Delete it" }))).toMatchObject({ status: "completed" });
     expect(mcp.calls).toHaveLength(3);
   });

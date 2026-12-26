@@ -6,6 +6,7 @@ import { answerOf } from "../src/http.js";
 import { SessionLog } from "../src/log.js";
 import { fillHeaders } from "../src/mcp.js";
 import { modelOf } from "../src/model.js";
+import { cloneCommand, mergeRepositories, repositoryHosts } from "../src/repositories.js";
 import { folderOf } from "./fixtures.js";
 
 const AGENT = "---\nname: helper\ndescription: Helps\n---\nHelp.\n";
@@ -19,6 +20,10 @@ describe("an agent folder", () => {
   });
   it("names each problem by file", async () => {
     await expect(loadAgent(folderOf({ "AGENT.md": AGENT, "environment.json": '{"imagee":"x"}' }))).rejects.toThrow(/environment\.json.*imagee/s);
+  });
+  it("parses valid repositories in environment.json", async () => {
+    const agent = await loadAgent(folderOf({ "AGENT.md": AGENT, "environment.json": JSON.stringify({ network: { access: "limited", allowedHosts: ["api.github.com"] }, repositories: [{ type: "git_repository", url: "https://github.com/acme/app", ref: "main" }] }) }));
+    expect(agent.environment.repositories).toEqual([{ type: "git_repository", url: "https://github.com/acme/app", ref: "main" }]);
   });
   it("is found as the project, in agents/ or right in it", () => {
     expect([...agentFolders(folderOf({ "agents/a/AGENT.md": AGENT, "b/AGENT.md": AGENT })).keys()]).toEqual(["a"]);
@@ -49,8 +54,31 @@ describe("the computer's network", () => {
     expect(allowed(rules)).toEqual([{ kind: "domain", domain: "a.example" }, { kind: "domainSuffix", suffix: "b.example" }, { kind: "group", group: "host" }]);
     expect(rules.at(-1)).toMatchObject({ ports: [{ start: 3000, end: 3000 }] });
   });
+  it("adds repository hosts when network is limited", () => {
+    const { rules } = networkOf({ access: "limited", allowedHosts: ["a.example"] }, [], ["github.com", "a.example"]);
+    expect(allowed(rules)).toEqual([{ kind: "domain", domain: "a.example" }, { kind: "domain", domain: "github.com" }]);
+  });
   it("open is the public internet, never this computer or its network", () => {
     expect(allowed(networkOf({ access: "open" }, []).rules)).toEqual([{ kind: "group", group: "public" }]);
+  });
+});
+
+describe("repositories", () => {
+  it("merges agent and session repositories and builds blobless clone commands", () => {
+    const merged = mergeRepositories(
+      [{ type: "git_repository", url: "https://github.com/acme/app" }],
+      [
+        { type: "git_repository", url: "https://github.com/acme/app", ref: "dev" },
+        { type: "git_repository", url: "https://github.com/acme/lib.git", ref: "0123456789abcdef0123456789abcdef01234567" },
+      ],
+    );
+    expect(merged).toHaveLength(2);
+    expect(repositoryHosts(merged)).toEqual(["github.com"]);
+    const cmd = cloneCommand(merged[1]!, { agent: "qa", session: "s-1" });
+    expect(cmd).toContain("clone --filter=blob:none --no-checkout");
+    expect(cmd).toContain("checkout --detach '0123456789abcdef0123456789abcdef01234567'");
+    expect(cmd).toContain("Nylorun-Session: s-1");
+    expect(cmd).toContain("GITHUB_TOKEN");
   });
 });
 

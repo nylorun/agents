@@ -96,9 +96,10 @@ function fromZod(schema: z.ZodType, defs: Json, description?: string): Json {
  * `agent-plugin-md.2.json`, then `engine.programmaticTools` (Host feature `programmatic-tools`), as
  * `agent-md.9.json`; an agent plugin's took `harness` and `roles`, as `agent-plugin-md.3.json`;
  * `runtime.json` took a secret slot's `toolPrefix` (Host feature `secret-routing`), published as
- * `runtime.1.json`, then `limits.triggers`, as `runtime.2.json`.
+ * `runtime.1.json`, then `limits.triggers`, as `runtime.2.json`; `environment.json` took
+ * `repositories`, as `environment.1.json`.
  */
-const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 9, runtime: 3, "agent-plugin-md": 3 };
+const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 9, runtime: 3, "agent-plugin-md": 3, environment: 1 };
 
 /** One document: its `$id` from its kind, then the body, then the `$defs` its parts named. */
 function document(kind: AgentFolderSchemaKind, title: string, description: string, body: Json, defs: Json): Json {

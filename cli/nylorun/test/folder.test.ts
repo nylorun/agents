@@ -65,7 +65,7 @@ describe("nylorun init and check", () => {
       "editor.tabSize": 2,
       "json.schemas": [
         { fileMatch: ["x.json"], url: "https://example.com/x.json" },
-        { fileMatch: ["agents/**/environment.json"], url: `${base}/environment.json` },
+        { fileMatch: ["agents/**/environment.json"], url: `${base}/environment.1.json` },
         { fileMatch: ["agents/**/runtime.json"], url: `${base}/runtime.3.json` },
         { fileMatch: ["agents/**/mcp.json", "!agents/**/plugins/**"], url: `${base}/mcp.json` },
       ],

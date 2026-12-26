@@ -8,9 +8,10 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import type { Sandbox } from "microsandbox";
-import type { AgentEnvironment } from "@nylorun/core/folder";
+import type { AgentEnvironment, GitRepository } from "@nylorun/core/folder";
 import type { HarnessFiles, HarnessRun } from "@nylorun/harness/api";
 import type { ExecRequest, ExecResult, SandboxHandle } from "../../shared/src/sandbox/types.js";
+import { cloneCommand, mergeRepositories, repositoryHosts } from "./repositories.js";
 import { LocalError, type Keys, type Settings } from "./settings.js";
 
 export const WORKSPACE = "/workspace";
@@ -27,6 +28,12 @@ export type Computer = Required<Pick<SandboxHandle, "workspace" | "exec" | "read
 export interface ComputerOptions {
   readonly name: string;
   readonly environment: AgentEnvironment;
+  /** The agent's name, used as the commit author for cloned repositories. */
+  readonly agent?: string;
+  /** The session id, added as a `Nylorun-Session` trailer on session repositories. */
+  readonly session?: string;
+  /** Repositories attached when the session was created (merged after `environment.repositories`). */
+  readonly repositories?: readonly GitRepository[];
   /** The folder of this computer that is `/workspace`. */
   readonly folder: string;
   /** The ports of this computer the agent may open, as its own localhost. */
@@ -44,13 +51,13 @@ const megabytes = (size: string): number => {
   return Math.ceil(Number(amount) * { k: 1 / 1024, m: 1, g: 1024, t: 1024 * 1024 }[(unit ?? "M")[0]!.toLowerCase()]!);
 };
 
-/** The machine's network policy: nothing in, and out only to what the file and the session name. */
-export function networkOf(network: AgentEnvironment["network"], ports: readonly number[]) {
+/** The machine's network policy: nothing in, and out only to what the file, repositories and session name. */
+export function networkOf(network: AgentEnvironment["network"], ports: readonly number[], extraHosts: readonly string[] = []) {
   const access = network?.access ?? "off";
   const allow = (destination: object, to: readonly number[] = []) => ({
     direction: "egress", destination, protocols: to.length > 0 ? ["tcp"] : [], ports: to.map((port) => ({ start: port, end: port })), action: "allow",
   });
-  const hosts = access === "limited" ? (network?.allowedHosts ?? []) : [];
+  const hosts = access === "limited" ? [...new Set([...(network?.allowedHosts ?? []), ...extraHosts])] : [];
   return {
     // `open` is every public site: never this computer or its network.
     defaultEgress: "deny",
@@ -88,9 +95,14 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
   const image = environment.image ?? settings.defaultImage;
   const missing = (environment.credentials ?? []).filter(({ name }) => !keys[name]).map(({ name }) => name);
   if (missing.length > 0) throw new ComputerError(`No key for ${missing.join(", ")}, which environment.json names: set ${missing.length > 1 ? "them" : "it"} in .env`);
+  const repositories = mergeRepositories(environment.repositories, options.repositories);
+  const repoHosts = repositoryHosts(repositories);
+  if (repositories.length > 0 && (environment.network?.access ?? "off") === "off") {
+    throw new ComputerError("Repositories need network access (open or limited).");
+  }
   mkdirSync(options.folder, { recursive: true });
 
-  const policy = networkOf(environment.network, ports);
+  const policy = networkOf(environment.network, ports, repoHosts);
   // HTTPS hides the site's name, so a list of sites needs the machine's network to open the connection itself.
   const listed = environment.network?.access === "limited";
   if (policy.rules.length > 0) policy.rules.unshift(Rule.allowDns() as never);
@@ -107,8 +119,11 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
     .network((network) => network.policy(policy as never));
   if (disk) builder = builder.rootDisk(megabytes(String(disk)));
   if (listed) builder = builder.interceptTls();
+  const declared = new Set((environment.credentials ?? []).map(({ name }) => name));
   for (const { name, hosts } of environment.credentials ?? [])
     builder = builder.secret((secret) => hosts.reduce((all, host) => all.allow(host), secret.env(name).value(keys[name]!)));
+  if (new Set(repoHosts).has("github.com") && keys.GITHUB_TOKEN && !declared.has("GITHUB_TOKEN"))
+    builder = builder.secret((secret) => secret.env("GITHUB_TOKEN").value(keys.GITHUB_TOKEN!).allow("github.com"));
 
   if (options.known) return builder.connectOrCreate();
   report({ type: "computer.preparing", image });
@@ -135,6 +150,7 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
 /** A session's computer: its machine starts at the first call that needs it, and stops when idle. */
 export function openComputer(load: () => Promise<Machines>, options: ComputerOptions): Computer & { idle(): void } {
   const { environment, settings, ports, report } = options;
+  const repositories = mergeRepositories(environment.repositories, options.repositories);
   let machine: Promise<Sandbox> | undefined;
   let known = options.known;
   let timer: NodeJS.Timeout | undefined;
@@ -153,9 +169,21 @@ export function openComputer(load: () => Promise<Machines>, options: ComputerOpt
       const forward = await sandbox.execWith("sh", (x) => x.args(["-c", `command -v node >/dev/null || exit 3; setsid node -e "$0" ${ports.join(" ")} >/dev/null 2>&1 </dev/null &`, FORWARD]));
       if (forward.code !== 0) throw new ComputerError("The agent's image has no Node, which opening this computer's localhost needs");
     }
-    if (environment.setup && (await sandbox.exec("test", ["-e", READY])).code !== 0) {
-      const setup = await sandbox.execWith("bash", (x) => x.args(["-c", environment.setup!]).cwd(WORKSPACE).timeoutMilliseconds(settings.setupTimeoutMs));
-      if (setup.code !== 0) throw new ComputerError(`environment.json's setup failed (${setup.code}): ${(setup.stderr() || setup.stdout()).slice(-2000)}`);
+    if ((repositories.length > 0 || environment.setup) && (await sandbox.exec("test", ["-e", READY])).code !== 0) {
+      if (repositories.length > 0) {
+        const cloned: { url: string; ref: string | null; path: string; source: "agent" | "session" }[] = [];
+        for (const repo of repositories) {
+          const command = cloneCommand(repo, { agent: options.agent ?? "agent", ...(repo.source === "session" && options.session ? { session: options.session } : {}) });
+          const res = await sandbox.execWith("bash", (x) => x.args(["-c", command]).cwd(WORKSPACE).timeoutMilliseconds(settings.setupTimeoutMs));
+          if (res.code !== 0) throw new ComputerError(`Cloning ${repo.url} failed (${res.code}): ${(res.stderr() || res.stdout()).slice(-2000)}`);
+          cloned.push({ url: repo.url, ref: repo.ref ?? null, path: repo.path!, source: repo.source });
+        }
+        report({ type: "computer.repositories", repositories: cloned });
+      }
+      if (environment.setup) {
+        const setup = await sandbox.execWith("bash", (x) => x.args(["-c", environment.setup!]).cwd(WORKSPACE).timeoutMilliseconds(settings.setupTimeoutMs));
+        if (setup.code !== 0) throw new ComputerError(`environment.json's setup failed (${setup.code}): ${(setup.stderr() || setup.stdout()).slice(-2000)}`);
+      }
       await sandbox.exec("sh", ["-c", `mkdir -p ${dirname(READY)} && touch ${READY}`]);
     }
     known = true;

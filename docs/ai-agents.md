@@ -9,7 +9,7 @@ coding agent can check them. `nylorun init` maps the folder files to them in `.v
 | [`/schemas/agent-folder/v1/runtime.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/runtime.3.json) | An agent folder's `runtime.json` |
 | [`/schemas/agent-folder/v1/mcp.json`](https://docs.nylorun.com/schemas/agent-folder/v1/mcp.json) | An agent folder's `mcp.json` |
 | [`/schemas/agent-folder/v1/agent-plugin-md.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.3.json) | The frontmatter of an agent plugin folder's `AGENT.md` |
-| [`/schemas/agent-folder/v1/environment.json`](https://docs.nylorun.com/schemas/agent-folder/v1/environment.json) | `environment.json`, the computer an agent needs |
+| [`/schemas/agent-folder/v1/environment.1.json`](https://docs.nylorun.com/schemas/agent-folder/v1/environment.1.json) | `environment.json`, the computer an agent needs |
 | [`/schemas/agent-manifest/v8.12.json`](https://docs.nylorun.com/schemas/agent-manifest/v8.12.json) | An agent manifest, schema 8, or the deprecated three-file format's `agent.manifest.json` |
 | [`/schemas/agent-manifest/v9.5.json`](https://docs.nylorun.com/schemas/agent-manifest/v9.5.json) | An agent manifest, schema 9: an agent as an Agent Plugin |
 | [`/schemas/harness-manifest/v1.11.json`](https://docs.nylorun.com/schemas/harness-manifest/v1.11.json) | The three-file format's `harness.manifest.json` |

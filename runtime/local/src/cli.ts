@@ -144,7 +144,7 @@ async function open({ data, envFiles, approvals, computer, say }: OpenOptions) {
       computer:
         computer ??
         (({ id, state, report }) =>
-          openComputer(machines, { name: machineOf(id), environment: state.environment, folder: state.workspace, ports: state.ports, known: state.computer, keys, settings, report })),
+          openComputer(machines, { name: machineOf(id), agent: state.agent, session: id, repositories: state.repositories, environment: state.environment, folder: state.workspace, ports: state.ports, known: state.computer, keys, settings, report })),
       async removeComputer(id) {
         if (!computer) await (await machines()).Sandbox.remove(machineOf(id)).catch(() => undefined);
       },
