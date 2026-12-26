@@ -178,6 +178,8 @@ export async function startRuntime(options: RuntimeOptions) {
         : { type: method, turnId: turn.id, ...(broken ? { status: "failed" } : status ? { status } : {}), ...(message ? { message } : {}) },
     );
     if (method === "checkpoint") await log.append({ type: "turn.resumed", checkpoint: checkpoint(log, turn.id, undefined, turn.checkpoint.segment + 1) });
+    // A failed turn's entries are not the session's: without a cursor the harness forgets them.
+    if (method === "turn.failed") return {};
     return { cursor: transcript.length > 0 ? log.state.cursor : last };
   };
 
