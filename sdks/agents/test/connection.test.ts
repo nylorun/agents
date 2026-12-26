@@ -165,7 +165,7 @@ describe("resolveConnection", () => {
     expect(resolved).toEqual({ url: URL, key: KEY, source: "project-link" });
   });
 
-  it("refuses a link from an older nylorun (format 0 to 2), naming nylorun start", async () => {
+  it("refuses a link from an older nylorun (format 0 to 2), naming the variables to set", async () => {
     for (const format of [undefined, 0, 1, 2]) {
       const root = await realpath(await mkdtemp(join(tmpdir(), "nylorun-conn-")));
       await writeProjectLink(root, {
@@ -181,7 +181,7 @@ describe("resolveConnection", () => {
       expect(error).toMatchObject({ code: "connection_missing" });
       expect(String(error.message)).toBe(
         `connection_missing: the Project link at ${join(root, ".nylorun", "link.json")} is from an older nylorun. ` +
-          `Run "npx nylorun start" in this project to link it again.`,
+          `Remove .nylorun/link.json, then set NYLORUN_RUNTIME_URL and NYLORUN_SERVER_KEY.`,
       );
     }
   });

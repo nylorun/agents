@@ -100,6 +100,13 @@ describe("nylorun init and check", () => {
     for (const url of urls) expect(ids).toContain(url);
   });
 
+  it("--example's README runs the folder by the path it was made at", async () => {
+    const cwd = await temporaryDir();
+    const deps = terminal(cwd);
+    expect(await initCommand(deps, ["agents/hello", "--example"])).toBe(0);
+    expect(await readFile(join(cwd, "agents/hello/README.md"), "utf8")).toContain('`nylorun run agents/hello "<instruction>"`');
+  });
+
   it("--example scaffolds an MCP server that checks without an error", async () => {
     const dir = await temporaryDir();
     const deps = terminal(dir);

@@ -19,8 +19,7 @@ export class ConnectionError extends Error {
 function missing(tried: string[]): never {
   throw new ConnectionError(
     `connection_missing: no Runtime connection found (tried ${tried.join(", ")}). ` +
-      `Run "npx nylorun start" in this project to start its Tenant and link it, ` +
-      `or set NYLORUN_RUNTIME_URL and NYLORUN_SERVER_KEY.`,
+      `Set NYLORUN_RUNTIME_URL and NYLORUN_SERVER_KEY.`,
   );
 }
 
@@ -43,12 +42,12 @@ function readProjectLink(cwd: string): ResolvedConnection | undefined {
   if (project.link.format < 3)
     throw new ConnectionError(
       `connection_missing: the Project link at ${project.linkPath} is from an older nylorun. ` +
-        `Run "npx nylorun start" in this project to link it again.`,
+        `Remove .nylorun/link.json, then set NYLORUN_RUNTIME_URL and NYLORUN_SERVER_KEY.`,
     );
   if (!project.credentials)
     throw new ConnectionError(
       `connection_missing: the Project at ${project.root} has a link but no credentials ` +
-        `(.nylorun/credentials.json). Run "npx nylorun start" in this project to link it again.`,
+        `(.nylorun/credentials.json). Remove .nylorun/link.json, then set NYLORUN_RUNTIME_URL and NYLORUN_SERVER_KEY.`,
     );
   return {
     url: project.link.hostUrl,

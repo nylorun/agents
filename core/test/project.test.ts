@@ -162,7 +162,7 @@ describe("the Project link and credentials", () => {
     expect(failure(() => readProjectLink(root))).toMatchObject({ file: "link", reason: "invalid" });
     await link(root, { format: 3, hostId: "host_1" });
     expect(failure(() => findLinkedProject(root)).message).toBe(
-      `Invalid Project link at ${join(root, ".nylorun", "link.json")}. Remove .nylorun/link.json and run "npx nylorun start".`,
+      `Invalid Project link at ${join(root, ".nylorun", "link.json")}. Remove .nylorun/link.json, then set NYLORUN_RUNTIME_URL and NYLORUN_SERVER_KEY.`,
     );
     await link(root, { format: 4, hostUrl: "http://h", hostId: "host_1" });
     expect(failure(() => readProjectLink(root))).toMatchObject({ file: "link", reason: "newer" });

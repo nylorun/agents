@@ -115,7 +115,7 @@ export class ProjectFileError extends Error {
     super(
       reason === "newer"
         ? `The Project ${file === "link" ? "link" : "credentials"} at ${path} ${file === "link" ? "has" : "have"} a newer format than this release reads. Upgrade this client.`
-        : `Invalid Project ${file === "link" ? "link" : "credentials"} at ${path}. Remove .nylorun/${file === "link" ? "link" : "credentials"}.json and run "npx nylorun start".`,
+        : `Invalid Project ${file === "link" ? "link" : "credentials"} at ${path}. Remove .nylorun/${file === "link" ? "link" : "credentials"}.json, then set NYLORUN_RUNTIME_URL and NYLORUN_SERVER_KEY.`,
     );
     this.name = "ProjectFileError";
   }
