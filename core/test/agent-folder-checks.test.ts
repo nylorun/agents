@@ -208,7 +208,7 @@ describe("agent folders: the runtime's kind and the save checks, with positions"
         line: 2,
         column: 11,
         pointer: "/runtime/kind",
-        message: expect.stringContaining('"kind" "virtual" was removed: every sandbox runs as a pod on Kubernetes. Set it to "pod"'),
+        message: expect.stringContaining('"kind" "virtual" was removed. Set it to "pod" for an agent with a sandbox, or to "none" for one without.'),
       }),
     ]);
     expect(result.manifest).toBeUndefined();
