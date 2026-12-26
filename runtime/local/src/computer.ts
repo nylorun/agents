@@ -122,7 +122,7 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
   const declared = new Set((environment.credentials ?? []).map(({ name }) => name));
   for (const { name, hosts } of environment.credentials ?? [])
     builder = builder.secret((secret) => hosts.reduce((all, host) => all.allow(host), secret.env(name).value(keys[name]!)));
-  if (repoHosts.includes("github.com") && keys.GITHUB_TOKEN && !declared.has("GITHUB_TOKEN"))
+  if (new Set(repoHosts).has("github.com") && keys.GITHUB_TOKEN && !declared.has("GITHUB_TOKEN"))
     builder = builder.secret((secret) => secret.env("GITHUB_TOKEN").value(keys.GITHUB_TOKEN!).allow("github.com"));
 
   if (options.known) return builder.connectOrCreate();
