@@ -1,6 +1,6 @@
 {
   "name": "nylorun",
-  "version": "0.44.1-beta",
+  "version": "0.45.0-beta",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Write, check and run Nylorun agents on your own computer.",
@@ -30,8 +30,8 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@nylorun/agents": "0.52.1-beta",
-    "@nylorun/core": "0.79.1-beta"
+    "@nylorun/agents": "0.53.0-beta",
+    "@nylorun/core": "0.79.2-beta"
   },
   "devDependencies": {
     "@nylorun/agents": "file:../../sdks/agents",
