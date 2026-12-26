@@ -56,7 +56,10 @@ export interface SessionState {
   effects: Map<string, Effect>;
   asks: Ask[];
   transcript: any[];
+  /** Where `transcript` last changed: the harness keeps its own copy for as long as this stays the same. */
   cursor: number;
+  /** The entries a failed turn left behind. nylorun 0.45 and earlier could save the next turn on top of them. */
+  dropped?: any[];
   mcp?: McpFacts;
   harness?: unknown;
   turn?: { id: string; checkpoint: any; before: any[] };
@@ -86,11 +89,19 @@ const FOLD: Record<string, (s: SessionState, e: LogEvent & { seq: number; at: st
   // An approval is used once: a call it let run is not run again after a restart.
   "tool.started": (s, e) => (s.effects.get(e.effectId)!.answer = undefined),
   "session.mcp": (s, e) => (s.mcp = e.mcp),
-  "transcript.updated": (s, e) => ((s.transcript = applyUpdate(s.transcript, e.update) as any[]), (s.cursor = e.seq)),
+  "transcript.updated": (s, e) => {
+    const base = e.update.keep > s.transcript.length ? (s.dropped ?? s.transcript) : s.transcript;
+    s.transcript = applyUpdate(base, e.update) as any[];
+    s.cursor = e.seq;
+  },
   "turn.state": (s, e) => (s.harness = e.state),
   "turn.completed": (s, e) => ((s.last = { status: "completed", at: e.at }), (s.turn = undefined), (s.asks = [])),
   "turn.failed": (s, e) => {
-    if (s.turn) s.transcript = s.turn.before;
+    if (s.turn) {
+      s.dropped = s.transcript;
+      s.transcript = s.turn.before;
+      s.cursor = e.seq;
+    }
     s.last = { status: e.status === "cancelled" ? "cancelled" : "failed", ...(e.message ? { error: e.message } : {}), at: e.at };
     s.asks = [];
     s.turn = undefined;

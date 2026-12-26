@@ -86,6 +86,24 @@ describe("a session's record", () => {
     await write;
   });
 
+  it("opens a record whose next turn was saved on the entries of a failed one", async () => {
+    const entries = (...texts: string[]) => texts.map((text) => ({ kind: "candidate", candidate: { output: [{ type: "text", text }] } }));
+    const started = { type: "turn.started", turnId: "t", message: "m", checkpoint: {} };
+    const events = [
+      started,
+      { type: "transcript.updated", update: { keep: 0, length: 2, entries: entries("One.", "Two.") } },
+      { type: "turn.failed", status: "failed" },
+      started,
+      { type: "transcript.updated", update: { keep: 2, length: 3, entries: entries("Three.") } },
+      { type: "turn.completed" },
+    ];
+    const records = events.map((event, seqNum) => ({ seqNum, body: JSON.stringify(event) }));
+    const stream = { checkTail: async () => ({ tail: { seqNum: records.length } }), read: async () => ({ records }) };
+    const log = await new SessionLog("s", stream as never, {} as Files).load();
+    expect(answerOf(log)).toBe("Three.");
+    expect(log.state.transcript).toHaveLength(3);
+  });
+
   it("answers what an agent with an output schema returned, as JSON", async () => {
     const log = new SessionLog("s", { append: async () => undefined } as never, {} as Files);
     await log.append(candidate({ type: "json", value: { verdict: "pass" } }) as never);
