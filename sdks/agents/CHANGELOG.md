@@ -1,5 +1,15 @@
 # @nylorun/agents
 
+## 0.53.1-beta
+
+### Patch Changes
+
+- 9172dd8: Error messages no longer name commands that were removed: a refused `"kind": "virtual"` says what to set, and a missing connection names the variables to set. The README of `nylorun init --example` runs the folder by the path it was made at.
+- Carry the released core.
+- Updated dependencies [9172dd8]
+- Updated dependencies [e4c7a8e]
+  - @nylorun/core@0.80.0-beta
+
 ## 0.53.0-beta
 
 ### Minor Changes
