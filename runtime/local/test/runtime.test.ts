@@ -160,6 +160,27 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     expect(await ended(log)).toMatchObject({ status: "failed", error: "The agent's computer did not start" });
   });
 
+  it("goes on after a turn that failed part way, and opens again after a restart", async () => {
+    // The first turn runs a tool, then its model stops answering until the person cancels it.
+    let stuck = false;
+    const { runtime, data, close } = await open((request) => {
+      if (JSON.stringify(request.messages).includes("Again")) return "Here again.";
+      if (results(request) === 0) return { tool: "bash", input: { command: "true" } };
+      stuck = true;
+      return new Promise<Reply>(() => undefined);
+    });
+    const log = await runtime.create({ folder: folderOf({ "AGENT.md": AGENT }), message: "Go" });
+    await until(() => stuck);
+    await runtime.cancel(log);
+    expect(await ended(log)).toMatchObject({ status: "cancelled" });
+    await runtime.message(log, "Again");
+    await until(() => log.state.last?.status === "completed");
+    expect(answerOf(log)).toBe("Here again.");
+    await close();
+    const second = await open(() => "Done.", { data });
+    expect(answerOf(second.runtime.find(log.id))).toBe("Here again.");
+  });
+
   it("keeps a result too large for one record", async () => {
     const { runtime, data, close } = await open((request) => (results(request) === 0 ? "x".repeat(900_000) : "Done."));
     const log = await runtime.create({ folder: folderOf({ "AGENT.md": AGENT }), message: "Be long" });
