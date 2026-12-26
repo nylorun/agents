@@ -6,23 +6,6 @@ import { packageName, packages, root } from "../lib/repo.mjs";
 
 const impact = { none: 0, patch: 1, minor: 2, major: 3 };
 
-/**
- * The packages the creator pins in cli/create-agent/compatibility.json: what a
- * generated project or the examples install (core, agents, admin) and the
- * versions those depend on (harness, runtime). Neither nylorun (with `nylo`)
- * nor Studio is one: developers run nylorun with npx, and Studio ships only as
- * `ghcr.io/nylorun/studio`, pinned by nylorun (`cli/nylorun/package.json`
- * `nylorun.studio`), so a Studio release reaches developers through nylorun.
- * @nylorun/cli only runs nylorun's `nylorun` under another name, so it is not
- * one either.
- */
-export const CREATOR_PINS = Object.freeze([
-  "core",
-  "harness",
-  "agents",
-  "admin",
-  "runtime",
-]);
 const fullName = packageName;
 const core = (version) => {
   const parsed = semver.parse(version);
@@ -126,8 +109,8 @@ function enforceProtocolReleaseRule(bumps, before, options = {}) {
       : options.releasedProtocol;
   if (!current || !released) return;
   if (protocolEquals(current, released)) return;
-  // The Runtime clients: the SDK (agents) and nylorun, whose `nylo` speaks the protocol.
-  const required = ["core", "runtime", "agents", "nylorun"];
+  // Where the protocol is declared, and the client that speaks it.
+  const required = ["core", "agents"];
   const missing = required.filter(
     (name) => !isBreakingBump(bumps.get(name), before[name]),
   );
@@ -144,19 +127,10 @@ function enforceProtocolReleaseRule(bumps, before, options = {}) {
  */
 export function planVersions(
   before,
-  compatibility,
   pending,
   options = {},
 ) {
   for (const name of packages) core(before[name]);
-  if (
-    !compatibility ||
-    Object.keys(compatibility).length !== CREATOR_PINS.length ||
-    CREATOR_PINS.some((name) => !semver.valid(compatibility[name]))
-  )
-    throw new Error(
-      `Compatibility must contain exactly the valid creator pins: ${CREATOR_PINS.join(", ")}.`,
-    );
   const changesets = [...pending];
   const bumps = new Map();
   for (const changeset of pending) {
@@ -186,15 +160,11 @@ export function planVersions(
   }
   // Release consumers whenever a pinned production dependency changes.
   for (const [dependency, consumers] of [
-    ["core", ["harness", "agents", "admin", "runtime", "nylorun"]],
-    ["harness", ["runtime"]],
-    ["agents", ["studio", "nylorun"]],
-    ["admin", ["studio", "nylorun"]],
-    // nylorun pins the Runtime and Studio images (nylorun.runtime, nylorun.studio).
+    ["core", ["harness", "agents", "runtime", "nylorun"]],
+    ["harness", ["runtime", "nylorun"]],
+    ["agents", ["nylorun"]],
+    // nylorun carries the code every Runtime runs, bundled.
     ["runtime", ["nylorun"]],
-    ["studio", ["nylorun"]],
-    // @nylorun/cli pins the nylorun whose `nylorun` it runs.
-    ["nylorun", ["cli"]],
   ]) {
     if (versions[dependency] && versions[dependency] !== before[dependency])
       for (const name of consumers) {
@@ -204,7 +174,7 @@ export function planVersions(
         }
         changesets.push({
           id: `release-${name}-${dependency}`,
-          summary: `Pin ${dependency} to the tested release.`,
+          summary: `Carry the released ${dependency}.`,
           releases: [{ name: fullName(name), type: "patch" }],
         });
       }
@@ -214,19 +184,6 @@ export function planVersions(
       "No pending changesets. Add release intent with npm run changeset first.",
     );
 
-  if (packages.some((name) => name !== "create-agent" && versions[name])) {
-    if (!versions["create-agent"]) {
-      bumps.set("create-agent", "patch");
-      versions["create-agent"] = bump("create-agent", "patch");
-    }
-    changesets.push({
-      id: "release-creator-compatibility",
-      summary:
-        "Update the tested Harness, SDK, Admin and Runtime compatibility combination.",
-      releases: [{ name: fullName("create-agent"), type: "patch" }],
-    });
-  }
-  const pinned = { ...compatibility };
   const releases = packages
     .filter((name) => versions[name])
     .map((name) => {
@@ -238,7 +195,6 @@ export function planVersions(
         throw new Error(
           `Version must advance: ${name} ${before[name]} → ${versions[name]}`,
         );
-      if (CREATOR_PINS.includes(name)) pinned[name] = versions[name];
       return {
         name: fullName(name),
         type: bumps.get(name) ?? "patch",
@@ -260,7 +216,6 @@ export function planVersions(
           .filter((name) => versions[name])
           .map((name) => [name, versions[name]]),
       ),
-      compatibility: pinned,
     },
     changesets,
     releases,

@@ -1,20 +1,16 @@
 {
   "name": "nylorun-agents-workspace",
   "private": true,
-  "description": "Public workspace for Nylorun's TypeScript agents and runtime.",
+  "description": "Nylorun's open source agent harness, agent folder and command line.",
   "type": "module",
   "license": "Apache-2.0",
   "workspaces": [
     "core",
     "harness",
     "sdks/agents",
-    "sdks/admin",
-    "runtime/server",
+    "runtime/shared",
     "runtime/local",
-    "studio",
-    "cli/nylorun",
-    "cli/legacy",
-    "cli/create-agent"
+    "cli/nylorun"
   ],
   "engines": {
     "node": "^24.0.0",
@@ -22,46 +18,16 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
-    "configure": "npm run configure --prefix examples",
-    "dev": "node scripts/dev.mjs",
-    "dev:starter": "node scripts/starter.mjs",
     "build": "node scripts/validate.mjs build",
     "check": "node scripts/validate.mjs check",
-    "check:stack": "node scripts/validate.mjs stack",
     "test": "node scripts/validate.mjs test",
     "test:tooling": "node --test scripts/test/*.test.mjs",
     "test:docs": "node scripts/doc-tests.mjs",
-    "test:dev": "node scripts/smoke-development.mjs",
-    "test:setup": "node scripts/smoke-setup.mjs",
-    "test:starter": "node cli/create-agent/scripts/smoke-starter.mjs",
-    "test:acceptance": "node scripts/acceptance/installation.mjs",
-    "test:acceptance:access": "node scripts/acceptance/access.mjs",
-    "test:remote": "node scripts/acceptance/remote.mjs",
-    "test:stack": "node scripts/smoke-stack.mjs",
-    "test:failure": "node scripts/smoke-failure.mjs",
-    "test:redteam": "node scripts/smoke-redteam.mjs",
-    "test:sandboxes": "node scripts/sandbox/suite.mjs",
-    "test:sandboxes:service": "node scripts/sandbox/service-suite.mjs",
-    "test:sandboxes:network": "node scripts/sandbox/network-invariant.mjs",
-    "test:sandboxes:redteam": "node scripts/sandbox/redteam.mjs",
-    "test:sandboxes:harness": "node scripts/sandbox/harness-pod.mjs",
-    "test:t2-exit": "node scripts/sandbox/t2-exit.mjs",
-    "test:t3-exit": "node scripts/sandbox/t3-exit.mjs",
-    "examples:sync": "npm run examples:sync --workspace @nylorun/create-agent",
-    "examples:check": "npm run examples:check --workspace @nylorun/create-agent",
     "changeset": "changeset",
     "release:prepare": "node scripts/release/prepare.mjs",
     "release:check": "node scripts/release/check.mjs"
   },
   "packageManager": "npm@11.15.0",
-  "overrides": {
-    "@scalar/json-magic": {
-      "undici": "7.30.1"
-    },
-    "@esbuild-kit/core-utils": {
-      "esbuild": "^0.28.2"
-    }
-  },
   "devDependencies": {
     "@changesets/apply-release-plan": "^8.2.0",
     "@changesets/cli": "^3.1.0",
@@ -72,13 +38,7 @@
     "semver": "^7.8.6"
   },
   "dependencies": {
-    "@ag-ui/client": "^1.0.5",
-    "@scalar/openapi-parser": "^0.29.34",
     "@types/node": "^26.6.12",
-    "@vitejs/plugin-react": "^6.3.1",
-    "lucide-react": "^1.89.0",
-    "radix-ui": "^1.8.4",
-    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }

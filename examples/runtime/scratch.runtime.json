@@ -1,5 +1,0 @@
-{
-  "$schema": "https://docs.nylorun.com/schemas/runtime-manifest/v1.json",
-  "kind": "pod",
-  "network": { "allowedHosts": [] }
-}

@@ -17,7 +17,7 @@ The engine `@nylorun/harness` publishes: the run entry points, the turn loop, th
 ## Rules
 
 - The root exports are only what `index.ts` and `run/index.ts` name; a removed or unexpected export fails `scripts/check-package.mjs`.
-- No file here imports `@nylorun/runtime`, `@nylorun/agent`, `@nylorun/studio` or `@nylorun/create-harness`, and none of them is a production dependency (`scripts/check-package.mjs`).
+- No file here imports `@nylorun/runtime` or `@nylorun/agents`, and neither is a production dependency (`scripts/check-package.mjs`).
 - A checkpoint is refused unless its `version`, `engineVersion` and `manifestHash` match (`run/durable.ts`).
 - The harness makes no model call: a step hands its `ModelCall` to the host (`loop/step/run.ts`).
 

@@ -1,6 +1,9 @@
 # Agents SDK
 
-The TypeScript client your app server uses to publish agents, open sessions, and call the Runtime API.
+Write agents in TypeScript, and call a server Runtime: publish agents, open sessions, answer approvals.
+
+`nylorun run` and `nylorun serve` need none of this. The client speaks the Runtime API of a server
+Runtime you were given the URL and an application key of.
 
 ```sh
 npm install @nylorun/agents
@@ -31,25 +34,25 @@ your server, never in a browser: the Runtime refuses a key sent with an
 
 | Call | Endpoints |
 | --- | --- |
-| `client.agents` (`publish`, `plan`, `publishFolder`, `planFolder`, `get`, `list`, `versions`, `delete`) | [Agents](runtime-api.md#publish-an-agent) |
-| `client.agents.source()`, `sourceFile()`, `sourceDiff()` | [A version's folder](runtime-api.md#get-the-folder-a-version-was-compiled-from), [one of its files](runtime-api.md#download-one-file-of-a-versions-folder), [two versions compared](runtime-api.md#compare-two-versions-folders) |
-| `client.definitionFiles` (`has`, `upload`, `uploadStream`, `ensure`) | [Definition files](runtime-api.md#upload-a-definition-file) |
-| `client.createSession()`, `client.session(id)`, `client.patchSession()` | [Open a session](runtime-api.md#open-a-session), [change a session](runtime-api.md#change-a-session) |
-| `client.sandboxes` (`get`, `patch`, `stop`, `reset`) | [A session's sandbox](runtime-api.md#get-a-sessions-sandbox) |
-| `client.sandboxes.snapshot()`, `restore()`, `versions()`, `deleteVersion()` | [Disk versions](runtime-api.md#snapshot-a-sessions-disk) |
-| `client.sandboxes.events()` | [A sandbox's events](runtime-api.md#read-a-sessions-sandbox-events) |
-| `client.secrets` (`put`, `get`, `list`, `delete`) | [A session's secrets](runtime-api.md#write-a-sessions-secret) |
-| `client.listSessions()`, `client.sessions.page()` | [List sessions](runtime-api.md#list-sessions) |
-| `client.deleteSessions({ metadata })`, `session.delete()` | [Delete sessions by metadata](runtime-api.md#delete-sessions-by-metadata), [delete a session](runtime-api.md#delete-a-session) |
-| `session.input()`, `inputParts()`, `approve()`, `respond()`, `cancel()`, `command()` | [Send a command](runtime-api.md#send-a-command-to-a-session) |
-| `session.observe()`, `history()`, `inspect()`, `pending()` | [Events](runtime-api.md#follow-a-sessions-events), [history](runtime-api.md#read-a-sessions-history), [the session](runtime-api.md#get-a-session) |
-| `session.model()`, `setModel()`, `clearModel()` | [A session's model](runtime-api.md#get-a-sessions-model) |
-| `session.manifest()` | [The pinned version](runtime-api.md#read-the-sessions-pinned-manifest) |
-| `session.usage()`, `modelCalls()`, `toolCalls()` | [Usage](runtime-api.md#read-a-sessions-recorded-model-usage), [model calls](runtime-api.md#page-a-sessions-model-calls), [tool calls](runtime-api.md#page-a-sessions-tool-calls) |
-| `session.trace(turnId)` | [A turn's trace](runtime-api.md#read-a-turns-trace) |
-| `session.sandbox.<tool>(args)` | [Run a sandbox tool](runtime-api.md#run-a-sandbox-tool-in-a-session) |
-| `client.files` (`upload`, `uploadVersion`, `list`, `page`, `get`, `download`, `link`, `tree`, `file`, `diff`, `zip`, `delete`) | [Files](runtime-api.md#tag-files) |
-| `client.hostFeatures()`, `client.access.jwks()` | [Runtime](runtime-api.md#check-the-runtime), [JWKS](runtime-api.md#get-the-public-keys-the-runtimes-tokens-are-signed-with) |
+| `client.agents` (`publish`, `plan`, `publishFolder`, `planFolder`, `get`, `list`, `versions`, `delete`) | Agents |
+| `client.agents.source()`, `sourceFile()`, `sourceDiff()` | A version's folder, one of its files, two versions compared |
+| `client.definitionFiles` (`has`, `upload`, `uploadStream`, `ensure`) | Definition files |
+| `client.createSession()`, `client.session(id)`, `client.patchSession()` | Open a session, change a session |
+| `client.sandboxes` (`get`, `patch`, `stop`, `reset`) | A session's sandbox |
+| `client.sandboxes.snapshot()`, `restore()`, `versions()`, `deleteVersion()` | Disk versions |
+| `client.sandboxes.events()` | A sandbox's events |
+| `client.secrets` (`put`, `get`, `list`, `delete`) | A session's secrets |
+| `client.listSessions()`, `client.sessions.page()` | List sessions |
+| `client.deleteSessions({ metadata })`, `session.delete()` | Delete sessions by metadata, delete a session |
+| `session.input()`, `inputParts()`, `approve()`, `respond()`, `cancel()`, `command()` | Send a command |
+| `session.observe()`, `history()`, `inspect()`, `pending()` | Events, history, the session |
+| `session.model()`, `setModel()`, `clearModel()` | A session's model |
+| `session.manifest()` | The pinned version |
+| `session.usage()`, `modelCalls()`, `toolCalls()` | Usage, model calls, tool calls |
+| `session.trace(turnId)` | A turn's trace |
+| `session.sandbox.<tool>(args)` | Run a sandbox tool |
+| `client.files` (`upload`, `uploadVersion`, `list`, `page`, `get`, `download`, `link`, `tree`, `file`, `diff`, `zip`, `delete`) | Files |
+| `client.hostFeatures()`, `client.access.jwks()` | Runtime, JWKS |
 | `client.as(subject, { scopes })` | Any of the above, for one signed-in person |
 
 The client is an `AgentsClient`; `client.agents` is an
@@ -136,7 +139,7 @@ diagnostics; nothing is sent. A version published as JSON has no source:
 
 A session pins the version it opens on for its life: a publish reaches new
 sessions only. Open one on a version with `agent: "name@n"`. See
-[Publishing agents](../run/agents.md).
+Publishing agents.
 
 | Export | Role |
 | --- | --- |
@@ -144,7 +147,7 @@ sessions only. Open one on a version with `agent: "name@n"`. See
 | `runtimeFiles(path, contents)` | Hashes files for a runtime section's `files` entry. Returns `entry` for the manifest and `bytes` for `publish(input, { files })`. At most 2 GiB per file. |
 | `packFolder(dir)`, `isAgentFolder(dir)` | Lists an agent folder's files with their sizes and SHA-256, for `planFolder()` and `publishFolder()`: skips `.git`, `node_modules`, and what the folder's `.nyloignore` names. Whether a folder is an agent folder. |
 | `checkFolder(folder)`, `diagnosticLine(diagnostic)` | Compiles a packed folder offline with the Runtime's compiler: `{ manifest?, diagnostics, compiler }`; a diagnostic as `file:line:column severity: message`. |
-| `folderOfManifest(manifest, { files? })` | The files that compile back to a manifest: `{ files, exact, notes }`, what `nylorun export --folder` writes. |
+| `folderOfManifest(manifest, { files? })` | The files that compile back to a manifest: `{ files, exact, notes }`. |
 | `previewTurn(options)` | What the model of a turn would read and may call, offline, with our engine's own code. |
 | `ignoreMatcher(text)`, `FOLDER_IGNORE_FILE` | A matcher for gitignore-syntax text, as `packFolder()` reads `.nyloignore`; the file's name. |
 | `AGENT_FOLDER_MEDIA_TYPE` | `application/vnd.nylorun.folder+json`, the content type of a folder sent to `PUT /v1/agents/{name}`. |
@@ -153,7 +156,7 @@ sessions only. Open one on a version with `agent: "name@n"`. See
 | `requirementGaps(requires, runtime)` | Where a runtime section misses what a harness's `requires` asks. |
 | `parseAgentRef(ref)` | Reads `name` or `name@n`. |
 | `SANDBOX_EVENT_TYPES`, `AGENT_STATES`, `COMPUTE_STATES` | The event types `sandboxes.events(sessionId, { types })` filters on, a sandbox's states, and its compute states. |
-| `RUNTIME_LIMIT_DEFAULTS` | The default of each [Runtime limit](../run/limits.md). |
+| `RUNTIME_LIMIT_DEFAULTS` | The default of each Runtime limit. |
 
 The types of what these calls answer are exported too, among them
 `AgentManifestView`, `AgentManifestPlan`, `AgentManifestSource`,
@@ -208,7 +211,7 @@ Every method takes the session's id:
 
 A session and its sandbox are deleted together, by `session.delete()` or by
 the Tenant's retention unless the session has `keep: true`. See
-[Sandboxes](../run/sandboxes.md) and [Credentials](../run/credentials.md).
+Sandboxes and Credentials.
 
 ### Sessions
 
@@ -250,8 +253,7 @@ JSON value as data. `inputParts(parts, options)` sends text and file parts
 what a turn waits for; `cancel({ idempotencyKey, reason? })` cancels it.
 `observe({ cursor?, follow? })` yields the session's events, reconnecting
 when the connection drops; `follow` merges the sessions of agents it uses as
-tools. See [Sessions](../run/sessions.md) and
-[Pauses and control](../run/control.md).
+tools.
 
 ### AG-UI and A2A
 
@@ -282,8 +284,8 @@ With a destination, `createClient()` returns the client at once. Without one,
 it returns a promise and resolves the connection in this order:
 
 1. `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY`, both set
-2. The project link that `nylorun start` wrote, in the nearest `.nylorun/`
-   from the working directory upward, never at or above the home directory
+2. A project link (`.nylorun/link.json` with `credentials.json`), in the nearest
+   `.nylorun/` from the working directory upward, never at or above the home directory
 
 There is no `tenant` option: a Runtime serves one Tenant. When nothing
 resolves, or the link or `credentials.json` does not validate,
@@ -383,7 +385,7 @@ does not know the key or the token fails a check. Codes you will meet with
 this SDK include `agent_not_found`, `agent_version_not_found`,
 `agent_in_use`, `builtin_unavailable`, `sandbox_busy`, `sandbox_lost`,
 `sandbox_mismatch`, `sandbox_unavailable` and `session_busy`;
-[Troubleshooting](../troubleshooting.md) explains the common ones.
+Troubleshooting explains the common ones.
 
 ### Definition errors
 
@@ -407,6 +409,5 @@ this SDK include `agent_not_found`, `agent_version_not_found`,
 | `@nylorun/agents/define` | The agent builder, without the file-reading `.skills()` and `.plugin()` |
 | `@nylorun/agents/ag-ui` | `createAgUiHandler()` and `toNodeListener()` |
 | `@nylorun/agents/a2a` | `createA2aHandler()`, `toNodeListener()`, `createA2aClient()`, `verifyA2aPush()`, `listTurnChanges()`, the readers (`readInteraction()`, `readProgress()`, `readTelemetry()`, `readEffects()`, `readFiles()`, `readDelivery()`, `readExtension()`), `A2A_EXTENSIONS`, `A2aError`, and the A2A 1.0 types |
-| `@nylorun/agents/studio-embed` | The contract between Studio and an app that embeds it, such as `studioRoute()` |
 
 Defining agents is covered in [Build](../build/README.md).

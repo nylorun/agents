@@ -1,3 +1,0 @@
-#!/bin/sh
-# tools call NAME [INPUT]: calls one of the agent's tools from a command (the computer agent's CLI).
-exec "$(dirname "$0")/../computer" tools "$@"

@@ -99,7 +99,7 @@ The authoritative session/action wire schemas live in `/contracts` and do not im
 ## Rules across folders
 
 - The package exports only what `src/index.ts` and `src/run/index.ts` name, and `scripts/check-package.mjs` fails on an export added or removed there without the check's list.
-- Nothing under `src/` may import or depend on `@nylorun/runtime`, `@nylorun/agent`, `@nylorun/studio` or `@nylorun/create-harness` (`scripts/check-package.mjs`).
+- Nothing under `src/` may import or depend on `@nylorun/runtime` or `@nylorun/agents` (`scripts/check-package.mjs`).
 - The harness makes no model call: a step projects the `ModelCall` and the host resolves it as an effect (`src/loop/step/run.ts`, `src/run/durable.ts`).
 - A checkpoint is refused unless its `version`, `engineVersion` and `manifestHash` match the manifest it resumes (`src/run/durable.ts`).
 - Effect ids come from stable names, never from call order, so a replay lines up (`src/run/durable.ts`).

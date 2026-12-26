@@ -222,7 +222,7 @@ const SANDBOX_FIELDS = ["image", "resources", "storage", "network", "setup", "fi
 const KEPT_AS_SOURCE =
   "The folder is kept byte-exact as the version's source, readable by anyone with agents:read";
 const APPROVAL_REMOVED =
-  'approval is not set in an agent folder: tool approvals are the Tenant\'s tool policy, decided at the Tool Gate for every agent. To have a person approve a call, add a rule with "effect": "ask" for the tool to the Tenant\'s tool policy (nylorun tenant tool-policy put <file>, or PUT /v1/tenant/tool-policy)';
+  'approval is not set in an agent folder: tool approvals are rules in tool-policy.json, beside AGENT.md. To have a person approve a call, add one: { "rules": [{ "effect": "ask", "server": "<server>", "tool": "<tool>" }] }. A server Runtime applies its own tool policy instead';
 
 type Kind =
   | "agent"
@@ -486,8 +486,8 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
         "warning",
         "tool_policy_file",
         path === "tool-policy.json"
-          ? "These rules decide the agent's tool calls when it runs on a person's computer (nylorun run, nylorun serve). A server Runtime only keeps them with the source: there tool policy is the Tenant's, for every agent, set with nylorun tenant tool-policy put <file> (PUT /v1/tenant/tool-policy)"
-          : "This looks like a tool policy, and it is only kept with the source: an agent's rules on a person's computer are in tool-policy.json, and a server Runtime's are the Tenant's, set with nylorun tenant tool-policy put <file> (PUT /v1/tenant/tool-policy)",
+          ? "These rules decide the agent's tool calls when it runs on a person's computer (nylorun run, nylorun serve). A server Runtime only keeps them with the source: there tool policy is the Tenant's, for every agent, set with PUT /v1/tenant/tool-policy"
+          : "This looks like a tool policy, and it is only kept with the source: an agent's rules on a person's computer are in tool-policy.json, and a server Runtime's are the Tenant's, set with PUT /v1/tenant/tool-policy",
         path,
       );
     else if (kind === "other") report("note", "file_not_compiled", "Kept with the source; not part of the agent", path);

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { ToolRuleSchema, type AgentManifest, type ToolRule } from "@nylorun/core/contracts";
 import { delegatesOf, loopManifestOf } from "@nylorun/core/define";
 import { AgentEnvironmentSchema, ENVIRONMENT_FILE, compileAgentFolder, type AgentEnvironment } from "@nylorun/core/folder";
-import { canonical } from "../../server/src/shared/canonical.js";
+import { canonical } from "../../shared/src/canonical.js";
 import { sha256, type Files } from "./files.js";
 import { LocalError } from "./settings.js";
 

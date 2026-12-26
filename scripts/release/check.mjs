@@ -2,13 +2,12 @@ import { join } from "node:path";
 import {
   root,
   readJson,
-  writeJson,
   node,
   verifyToolchain,
 } from "../lib/repo.mjs";
 import { validatePlan, verifyReleaseCommit, releaseNotes } from "./model.mjs";
 import { packRelease, readArtifacts } from "./artifacts.mjs";
-import { assertRuntimePins, assertStudioImageOnly } from "./pins.mjs";
+import { smokeNylorun } from "./smoke.mjs";
 
 try {
   const args = process.argv.slice(2);
@@ -20,29 +19,14 @@ try {
     await verifyReleaseCommit(root, process.env.RELEASE_SHA);
   const plan = await readJson(join(root, ".release/plan.json"));
   await validatePlan(plan, root);
-  // The CLI's image pins name the Runtime and Studio this release ships.
-  await assertRuntimePins(root, plan);
-  await assertStudioImageOnly(root);
   for (const [name, version] of Object.entries(plan.packages))
     await releaseNotes(root, name, version);
   if (!built) await node("scripts/validate.mjs", ["check"]);
   const directory = join(root, ".tmp/release-artifacts");
   await packRelease(directory, plan);
   const artifacts = await readArtifacts(directory, plan);
-  const input = join(directory, "stack-input.json");
-  await writeJson(
-    input,
-    Object.fromEntries(
-      Object.entries(artifacts)
-        .filter(([, artifact]) => !artifact.image)
-        .map(([name, artifact]) => [name, artifact.path]),
-    ),
-  );
-  await node("cli/create-agent/scripts/check-stack.mjs");
-  await node("cli/create-agent/scripts/smoke-starter.mjs", [], {
-    env: { ...process.env, NYLORUN_STACK_TARBALLS: input },
-  });
-  await node("cli/create-agent/scripts/check-example-assets.mjs");
+  // The tarballs together, installed the way a developer installs nylorun.
+  await smokeNylorun(Object.values(artifacts).map((artifact) => artifact.path));
   console.log(
     `Exact release combination passed. Verified artifacts: ${directory}`,
   );

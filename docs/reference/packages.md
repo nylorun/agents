@@ -1,31 +1,16 @@
 # Packages
 
-What each folder of this repository publishes, and the versions of this release. Upgrade every Nylorun package together: see [Compatibility](../compatibility.md).
+What this repository publishes on npm, on the `beta` tag.
 
-This release speaks Runtime protocol 21 and Harness API 6. A Runtime of this
-release answers a client of protocol 20 or earlier with `426`.
-
-| Package | Version | Folder | Role | Depends on |
-| --- | --- | --- | --- | --- |
-| [`nylorun`](https://www.npmjs.com/package/nylorun) | 0.37.3-beta | [`cli/nylorun`](../../cli/nylorun) | The CLI. Runs the local Tenant (`start`, `stop`, `status`, `studio`, `doctor`), writes, checks and publishes agent folders (`init`, `check`, `apply`, `export`, `pull`, `migrate`), talks to agents (`chat`), and manages a Tenant (`agents`, `sessions`, `artifacts`, `tenant`, `local`) | `@nylorun/agents`, `@nylorun/admin`, `@nylorun/core` |
-| [`@nylorun/agents`](https://www.npmjs.com/package/@nylorun/agents) | 0.45.2-beta | [`sdks/agents`](../../sdks/agents) | Agents SDK: define and publish agents, open sessions; AG-UI and A2A handlers and the A2A client | `@nylorun/core` |
-| [`@nylorun/admin`](https://www.npmjs.com/package/@nylorun/admin) | 0.24.1-beta | [`sdks/admin`](../../sdks/admin) | Admin SDK for the Management API: models, tool policy, credential coverage, MCP previews, signing keys, application keys, settings | `@nylorun/core` |
-| [`@nylorun/runtime`](https://www.npmjs.com/package/@nylorun/runtime) | 0.62.1-beta | [`runtime/server`](../../runtime/server) | The Runtime; also the `ghcr.io/nylorun/runtime` image | `@nylorun/core`, `@nylorun/harness` |
-| [`@nylorun/harness`](https://www.npmjs.com/package/@nylorun/harness) | 0.39.2-beta | [`harness`](../../harness) | Execution engine and checkpoints | `@nylorun/core` |
-| [`@nylorun/core`](https://www.npmjs.com/package/@nylorun/core) | 0.58.1-beta | [`core`](../../core) | Shared definitions, contracts and manifest identity | none |
-| [`@nylorun/create-agent`](https://www.npmjs.com/package/@nylorun/create-agent) | 0.17.3-beta | [`cli/create-agent`](../../cli/create-agent) | `npm create @nylorun/agent@beta`: project scaffolding and compatibility pins | none |
-| [`@nylorun/cli`](https://www.npmjs.com/package/@nylorun/cli) | 0.17.68-beta | [`cli/legacy`](../../cli/legacy) | `nylorun` under its earlier name: `npx @nylorun/cli <command>` runs `npx nylorun <command>` | `nylorun` |
-
-## Images and other folders
-
-| Image or folder | Version | Folder | Role |
+| Package | Folder | What it is | Depends on |
 | --- | --- | --- | --- |
-| `ghcr.io/nylorun/runtime` | 0.62.1-beta | [`runtime/server`](../../runtime/server) | The Runtime, as an image |
-| `ghcr.io/nylorun/studio` | 0.39.14-beta | [`studio`](../../studio) | The dashboard (a private npm workspace, published only as an image) |
-| Helm chart `nylorun-runtime` | 0.62.1-beta | [`charts/nylorun-runtime`](../../charts/nylorun-runtime) | The Runtime on Kubernetes |
-| `ghcr.io/nylorun/sandboxes` | | [`sandboxes`](../../sandboxes) | Go service that runs pod sandboxes on Kubernetes |
-| `ghcr.io/nylorun/computer` | 1.0 | [`images/computer`](../../images/computer) | The computer agent mounted into each sandbox, versioned by its own protocol |
-| Not published | | [`examples`](../../examples) | Feature demos on the generated project shell |
+| [`nylorun`](https://www.npmjs.com/package/nylorun) | [`cli/nylorun`](../../cli/nylorun) | The command line tool: write an agent folder, check it, run it, serve it on `127.0.0.1`. Carries the local Runtime | `@nylorun/agents`, `@nylorun/core` |
+| [`@nylorun/agents`](https://www.npmjs.com/package/@nylorun/agents) | [`sdks/agents`](../../sdks/agents) | Agents in TypeScript, and the client of a server Runtime | `@nylorun/core` |
+| [`@nylorun/runtime`](https://www.npmjs.com/package/@nylorun/runtime) | [`runtime/shared`](../../runtime/shared) | The code every Runtime runs, as `@nylorun/runtime/shared/*`: model calls, MCP connections, sandbox tools, approval rules | `@nylorun/core`, `@nylorun/harness` |
+| [`@nylorun/harness`](https://www.npmjs.com/package/@nylorun/harness) | [`harness`](../../harness) | The agent loop and its checkpoints | `@nylorun/core` |
+| [`@nylorun/core`](https://www.npmjs.com/package/@nylorun/core) | [`core`](../../core) | Agent folders, manifests and contracts | none |
 
-`@nylorun/harness` and `@nylorun/runtime` never depend on each other, and Studio depends on
-neither. See [CONTRIBUTING.md](../../CONTRIBUTING.md#repository-map) for the rest of the tree.
+A release names the exact versions its packages were tested with, so upgrade them together.
+
+The image `ghcr.io/nylorun/computer-core` ([`images/computer-core`](../../images/computer-core)) is the
+computer of an agent that names none.

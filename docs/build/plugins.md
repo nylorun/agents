@@ -195,11 +195,9 @@ The label follows the plugin's parts into the session's record:
 
 * `mcp.discovered` names each server's `plugin`.
 * `tool.completed` and the rows of `session.toolCalls()` carry `plugin` for a
-  call of a plugin's MCP server or skill. See [Events](../run/events.md).
-* Studio shows a plugin badge on each such tool call. See
-  [Studio](../run/studio.md).
+  call of a plugin's MCP server or skill.
 
 ## Next step
 
 - [MCP](mcp.md): Declare MCP servers without a plugin package.
-- [Agents](../run/agents.md): Publish the agent with a runtime section.
+- [Agent folders](agent-manifests.md#plugins): Vendor a plugin in an agent folder.

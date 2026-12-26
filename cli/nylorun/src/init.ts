@@ -1,0 +1,195 @@
+/**
+ * `nylorun init <path>`: writes a new agent folder's `AGENT.md`, named after
+ * the path's last segment (`init agents/hello` names it `hello`). `--example` adds an MCP server,
+ * explained in the folder's README.md, and the result passes
+ * `nylorun check`. It also sets up the project, at the nearest directory with `.git` (else the
+ * working directory), once:
+ *
+ * - `.gitattributes` with `* text=auto eol=lf` when there is none, so a Windows checkout keeps
+ *   LF line endings;
+ * - `.env` in `.gitignore` when nothing ignores it yet;
+ * - the editor's schema mapping: `.vscode/settings.json` `json.schemas`, merged into
+ *   the file, which is left alone when it is not plain JSON.
+ *
+ * It reads no Runtime.
+ */
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { isAgentManifestName } from "@nylorun/core/contracts";
+import { AGENT_FOLDER_FILE, ignoreMatcher } from "@nylorun/agents";
+import { CliError } from "./errors.js";
+import { parseFlags, usageError, type Terminal } from "./flags.js";
+
+export const initUsage = `nylorun init <path> [--description <text>] [--example]
+
+Writes <path>/AGENT.md, the smallest agent folder: frontmatter with its name (the path's last
+segment, so init agents/hello names it hello) and description, and its instructions below.
+
+  --example                           also write mcp.json, with a README.md that explains it
+
+The first run in a project (the nearest directory with .git, else this one) also writes
+.gitattributes (* text=auto eol=lf), ignores .env in .gitignore, and maps the
+folder files to their JSON Schemas in .vscode/settings.json, each only when it is missing.`;
+
+/** Where the editor finds each agent folder file's schema. */
+export const SCHEMA_BASE = "https://docs.nylorun.com/schemas/agent-folder/v1";
+
+/** The project `init` sets up: the nearest directory from `cwd` up with `.git`, else `cwd`. */
+export function projectRootOf(cwd: string): string {
+  for (let directory = resolve(cwd); ; directory = dirname(directory)) {
+    if (existsSync(join(directory, ".git"))) return directory;
+    if (dirname(directory) === directory) return resolve(cwd);
+  }
+}
+
+/** `json.schemas` entries for the agent folders that sit where `folder` does, under `root`. */
+export function schemaMappings(root: string, folder: string): { fileMatch: string[]; url: string }[] {
+  const parent = relative(root, dirname(folder)).split(sep).join("/");
+  // Folders under a parent (agents/) share one pattern; a folder at the root is named alone.
+  const base = parent === "" ? relative(root, folder).split(sep).join("/") : `${parent}/**`;
+  return [
+    { fileMatch: [`${base}/environment.json`], url: `${SCHEMA_BASE}/environment.json` },
+    { fileMatch: [`${base}/runtime.json`], url: `${SCHEMA_BASE}/runtime.3.json` },
+    { fileMatch: [`${base}/mcp.json`, `!${base}/plugins/**`], url: `${SCHEMA_BASE}/mcp.json` },
+  ];
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * `settings` with `mappings` merged into its `json.schemas`: a mapping whose URL is there already
+ * gains the patterns it lacks. Undefined when nothing changes.
+ */
+export function mergeSchemaSettings(
+  settings: Record<string, unknown>,
+  mappings: readonly { fileMatch: string[]; url: string }[],
+): Record<string, unknown> | undefined {
+  const existing = Array.isArray(settings["json.schemas"]) ? (settings["json.schemas"] as unknown[]) : [];
+  const schemas = existing.map((item) => (isObject(item) ? { ...item } : item));
+  let changed = !Array.isArray(settings["json.schemas"]);
+  for (const mapping of mappings) {
+    const found = schemas.find((item): item is Record<string, unknown> => isObject(item) && item.url === mapping.url);
+    if (!found) {
+      schemas.push({ fileMatch: [...mapping.fileMatch], url: mapping.url });
+      changed = true;
+      continue;
+    }
+    const patterns = Array.isArray(found.fileMatch) ? (found.fileMatch as unknown[]) : [];
+    const missing = mapping.fileMatch.filter((pattern) => !patterns.includes(pattern));
+    if (missing.length === 0) continue;
+    found.fileMatch = [...patterns, ...missing];
+    changed = true;
+  }
+  return changed ? { ...settings, "json.schemas": schemas } : undefined;
+}
+
+/** A file's text, or undefined when there is none. */
+const textOf = (path: string) => readFile(path, "utf8").catch(() => undefined);
+
+/** Sets up the project at `root` for the agent folder `folder`; each line says what it wrote. */
+async function setUpProject(root: string, folder: string, show: (path: string) => string): Promise<string[]> {
+  const notes: string[] = [];
+  const attributes = join(root, ".gitattributes");
+  if (!existsSync(attributes)) {
+    await writeFile(attributes, "* text=auto eol=lf\n", { flag: "wx" });
+    notes.push(`Wrote ${show(attributes)} (* text=auto eol=lf), so a Windows checkout keeps LF line endings.`);
+  }
+
+  const ignore = join(root, ".gitignore");
+  const ignoreText = (await textOf(ignore)) ?? "";
+  if (!ignoreMatcher(ignoreText)(".env")) {
+    const separator = ignoreText === "" || ignoreText.endsWith("\n") ? "" : "\n";
+    await writeFile(ignore, `${ignoreText}${separator}.env\n`);
+    notes.push(`Added .env to ${show(ignore)}.`);
+  }
+
+  const settingsPath = join(root, ".vscode", "settings.json");
+  const settingsText = await textOf(settingsPath);
+  let settings: unknown = {};
+  if (settingsText !== undefined) {
+    try {
+      settings = JSON.parse(settingsText);
+    } catch {
+      settings = undefined;
+    }
+  }
+  const mappings = schemaMappings(root, folder);
+  const merged = isObject(settings) ? mergeSchemaSettings(settings, mappings) : undefined;
+  if (!isObject(settings))
+    notes.push(
+      `${show(settingsPath)} is not plain JSON, so it was left alone: add the agent folder schemas to its json.schemas (${SCHEMA_BASE}/<kind>.json).`,
+    );
+  else if (merged) {
+    await mkdir(dirname(settingsPath), { recursive: true });
+    await writeFile(settingsPath, `${JSON.stringify(merged, null, 2)}\n`);
+    notes.push(`Mapped the agent folder files to their JSON Schemas in ${show(settingsPath)}.`);
+  }
+  return notes;
+}
+
+/** The files `--example` adds, by path in the folder. */
+function exampleFiles(name: string): Record<string, string> {
+  const mcp = {
+    mcpServers: {
+      orders: {
+        type: "streamable-http",
+        url: "https://orders.example.com/mcp",
+        headers: { Authorization: "Bearer ${ORDERS_MCP_TOKEN}" },
+      },
+    },
+  };
+  const readme = `# ${name}
+
+An agent folder (\`nylorun init --example\`). \`nylorun check\` compiles it, and
+\`nylorun run ${name} "<instruction>"\` runs it on this computer. Every file but this one is part of
+the agent; the example ones are placeholders to replace or delete.
+
+- \`AGENT.md\`: the name and description (frontmatter), then the instructions.
+- \`mcp.json\`: MCP servers, in Agent Plugins syntax: the agent's tools, such as the \`orders\`
+  server's \`get_order\`, which the model sees as \`orders__get_order\`. \`\${ORDERS_MCP_TOKEN}\` in a
+  header names a key, never a value: never write a token here. Put it in the \`.env\` file of the
+  directory you run the agent from.
+`;
+  return {
+    "mcp.json": `${JSON.stringify(mcp, null, 2)}\n`,
+    "README.md": readme,
+  };
+}
+
+/** `nylorun init <path> [--description <text>] [--example]` */
+export async function initCommand(deps: Terminal, args: readonly string[]): Promise<number> {
+  const flags = parseFlags(args, { values: ["--description"], booleans: ["--example"] }, initUsage);
+  const [path, ...rest] = flags.rest;
+  if (path === undefined || rest.length > 0) throw usageError(`Usage: ${initUsage.split("\n")[0]}`);
+  const cwd = deps.cwd;
+  const dir = resolve(cwd, path);
+  const name = basename(dir);
+  if (!isAgentManifestName(name))
+    throw usageError(`${name} is not an agent's name: 1-64 letters, digits, '.', '_' and '-', starting with a letter or digit.`);
+  const show = (file: string) => relative(cwd, file) || ".";
+  const file = join(dir, AGENT_FOLDER_FILE);
+  const example = flags.booleans.has("--example");
+  const files: Record<string, string> = {
+    [AGENT_FOLDER_FILE]: `---\nname: ${name}\ndescription: ${JSON.stringify(
+      flags.values.get("--description") ?? `Describe what ${name} does in one sentence.`,
+    )}\n---\nYou are ${name}. Write the agent's instructions here, in Markdown.\n${
+      example ? "\nLook an order up with orders__get_order before you answer a question about it.\n" : ""
+    }`,
+    ...(example ? exampleFiles(name) : {}),
+  };
+  for (const relativePath of Object.keys(files))
+    if (existsSync(join(dir, relativePath))) throw new CliError(`${show(join(dir, relativePath))} exists already.`, 1);
+  for (const [relativePath, text] of Object.entries(files)) {
+    await mkdir(dirname(join(dir, relativePath)), { recursive: true });
+    await writeFile(join(dir, relativePath), text, { flag: "wx" });
+  }
+  deps.out(example ? `Wrote ${show(dir)}/: ${Object.keys(files).join(", ")}.` : `Wrote ${show(file)}.`);
+  for (const note of await setUpProject(projectRootOf(cwd), dir, show)) deps.out(note);
+  const at = show(dir);
+  deps.out(
+    `Next: nylorun run ${at} "<instruction>" runs it on this computer.`,
+  );
+  return 0;
+}

@@ -27,9 +27,6 @@ The Runtime refuses a new agent version that declares `nylorun-memory` or `nylor
 (`builtin_unavailable`, `removedBuiltinRefusal` in `core/src/definition/sections.ts`): both are
 not in this release.
 
-[Plugins](../docs/reference/plugins.md) follows how a declaration in an agent folder becomes a tool
-the harness runs, and has a section per plugin.
-
 ## Rules
 
 - Each folder holds only an Agent Plugins 1.0.0 package: `plugin.json` and `mcp.json` with their

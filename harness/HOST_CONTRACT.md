@@ -68,10 +68,10 @@ Frames: `{t:"req",id,m,p}`, `{t:"res",id,ok,r|e:{code,message}}`, `{t:"msg",m,p}
 
 An older Runtime compares journal rows by their full request: downgrading one with a turn in flight can fail that turn with drift.
 
-**Build your own harness.** A harness is any program that speaks this contract; it does not need `@nylorun/harness`. [`examples/harness-minimal`](../examples/harness-minimal/) is one, written only against `@nylorun/core/harness-api`: it runs beside the Runtime with its own token (`nylorun-operate harness token put <id>`) and takes the sessions whose agent version's `harness.id` is its id, or runs as the `image` of a version's pod sandbox. `runtime/server/test/harness-api/conformance.test.ts` runs it against ours and the example.
+**Build your own harness.** A harness is any program that speaks this contract; it does not need `@nylorun/harness`. `examples/harness-minimal` is one, written only against `@nylorun/core/harness-api`: it runs beside the Runtime with its own token (`nylorun-operate harness token put <id>`) and takes the sessions whose agent version's `harness.id` is its id, or runs as the `image` of a version's pod sandbox. `runtime/server/test/harness-api/conformance.test.ts` runs it against ours and the example.
 
 ## Definitions, validation, compatibility
 
 `/define` is execution-free and browser-bundleable; Agent has no `.run()`. Explicit local execution uses `/run` run + bindingFromAgent(agent.build()). `/contracts` never imports checkpoint internals. Tools are supported remotely. JSON schemas are reconstructed through Zod's JSON Schema importer; unsupported schemas fail closed. The original manifest document must survive reconstruction. Runtime is the only hasher: it hashes the accepted manifest and pins that digest on the session. Agents do not hash. Model configuration is host-owned. The Runtime refuses a definition whose tools would run the developer's code, and one with an HTTP tool (`http_tools_removed`).
 
-No session migration, arbitrary checkpoint migration, broad model-support, or conformance claims follow from compiling this interface. Studio and conformance tooling remain outside production harness.
+No session migration, arbitrary checkpoint migration, broad model-support, or conformance claims follow from compiling this interface. Conformance tooling remains outside production harness.

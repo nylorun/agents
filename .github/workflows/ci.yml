@@ -1,8 +1,7 @@
 name: CI
-# All PRs get fast feedback. The required ci lets the PR enter the queue,
-# then gates the exact merge candidate on the fast tier or, when the release
-# plan changes, the full suite including release:check. Publishing still
-# requires that candidate's successful ci. Ordinary pushes run the full tier.
+# Every pull request, merge candidate and push to main runs the same checks. A change to the release
+# plan also packs the release and installs it. The merge queue requires `ci`, and publishing requires
+# it on the exact commit.
 on:
   pull_request:
   merge_group:
@@ -10,234 +9,45 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      validate_release:
-        description: Also validate the packed release combination without publishing
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  scope:
-    name: ${{ github.event_name == 'pull_request' && 'ci' || 'scope' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      checks: read
-    outputs:
-      full: ${{ steps.scope.outputs.full }}
-      release: ${{ steps.scope.outputs.release }}
-    steps:
-      - uses: actions/checkout@v6
-      - id: scope
-        env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          BEFORE: ${{ github.event.before }}
-          VALIDATE_RELEASE: ${{ inputs.validate_release }}
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/scope.sh
-  # Fast tier: formatting, types, every package's unit tests and the package
-  # checks on the pinned toolchain. Includes test:tooling, i.e. the Linux leg of
-  # the supervisor and release tooling tests (see `macos`). The Runtime's unit
-  # tests, the longest part, run beside it in `runtime-unit`. The examples tests
-  # keep every Tenant in the test stack's Postgres
-  # (runtime/server/test/stack/compose.yaml).
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
       - run: npm install --global npm@11.15.0
-      - name: Build packages and start the test stack
-        shell: bash
+      - run: npm ci
+      - run: npm run build
+      # The local Runtime's tests save their events with its log program.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            runtime/local/log/target
+          key: ci-nylorun-log-${{ hashFiles('runtime/local/log/Cargo.lock', 'runtime/local/log/src/**') }}
+      - run: cargo build --release --locked --manifest-path runtime/local/log/Cargo.toml
+      - run: npm run check -- --built
+        env:
+          NYLORUN_LOG_PROGRAM: ${{ github.workspace }}/runtime/local/log/target/release/nylorun-log
+      - name: Check the release when its plan changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
-          bash scripts/ci/start-stack.sh full &
-          stack=$!
-          npm run setup
-          wait "$stack"
-      - run: npm run check -- --built --no-runtime-tests
-      - run: npm run check:stack -- --built
-      - name: Stop the test stack
-        if: always()
-        run: npm run test:stack:down --workspace @nylorun/runtime
-  # The unit config uses only Postgres. The check job still starts and probes
-  # the full stack, and integration runs against every service including traces.
-  runtime-unit:
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ["1/3", "2/3", "3/3"]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
-      - run: npm install --global npm@11.15.0
-      - name: Build the Runtime and start Postgres
-        shell: bash
-        run: |
-          bash scripts/ci/start-stack.sh postgres &
-          stack=$!
-          npm ci
-          # Workspaces run in flag order: keep dependency order.
-          npm run build --workspace @nylorun/core --workspace @nylorun/agents --workspace @nylorun/admin --workspace @nylorun/harness --workspace @nylorun/runtime
-          wait "$stack"
-      - name: Runtime unit tests, shard ${{ matrix.shard }}
-        run: npm test --workspace @nylorun/runtime -- --shard=${{ matrix.shard }}
-      - name: Stop the test stack
-        if: always()
-        run: npm run test:stack:down --workspace @nylorun/runtime
-  # Full tier from here on (see the top of this file).
-  #
-  # End-to-end, in parallel with `check`: the packed starter on the Docker
-  # stack with images built from this PR (scripts/lib/stack.mjs reuses the
-  # images NYLORUN_RUNTIME_IMAGE / NYLORUN_STUDIO_IMAGE name), its Agent's
-  # sandbox a pod on a kind cluster (.github/actions/kind-sandboxes: every
-  # sandbox is a pod), and the release combination when a merge group changes the
-  # release plan.
-  smoke-starter:
-    needs: scope
-    if: needs.scope.outputs.full == 'true'
-    runs-on: ubuntu-latest
-    # Bound the job so a wedged runner cannot block the PR matrix indefinitely.
-    timeout-minutes: 50
-    env:
-      NYLORUN_RUNTIME_IMAGE: nylorun-runtime:ci
-      NYLORUN_STUDIO_IMAGE: nylorun-studio:ci
-      NYLORUN_SANDBOXES_IMAGE: nylorun-sandboxes:ci
-      # The starter's Agent has a sandbox: a pod on the job's kind cluster.
-      NYLORUN_TEST_KUBE_CONTEXT: kind-nylorun
-      NYLORUN_TEST_HOST_ADDRESS: 172.17.0.1
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
-      - run: npm install --global npm@11.15.0
-      - run: npm run setup
-      # The Runtime, Studio and sandboxes images from this PR, from the layer cache
-      # that cache.yml writes on main.
-      - uses: ./.github/actions/stack-images
-        with:
-          sandboxes: "true"
-      - uses: ./.github/actions/kind-sandboxes
-        with:
-          github-token: ${{ github.token }}
-          runtime-image: ${{ env.NYLORUN_RUNTIME_IMAGE }}
-      - name: Smoke starter
-        # Healthy smoke is a few minutes; the in-process deadline is 20m. Keep
-        # Actions above that so the script can report its own abort reason.
-        timeout-minutes: 22
-        run: npm run test:starter
-      - name: Validate a proposed release
-        if: needs.scope.outputs.release == 'true'
-        timeout-minutes: 20
-        run: |
-          # check-example-assets needs the examples build that check makes.
-          npm run build --prefix examples
-          npm run release:check -- --built
-  # `npm run dev --sandboxes` (the contributor loop) on the Docker stack with this
-  # PR's images and a kind cluster for the examples' pods, and clean-checkout setup
-  # plus release preparation.
-  smoke-dev:
-    needs: scope
-    if: needs.scope.outputs.full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    env:
-      NYLORUN_RUNTIME_IMAGE: nylorun-runtime:ci
-      NYLORUN_STUDIO_IMAGE: nylorun-studio:ci
-      NYLORUN_SANDBOXES_IMAGE: nylorun-sandboxes:ci
-      # The examples' agents with a sandbox run in pods on the job's kind cluster.
-      NYLORUN_TEST_KUBE_CONTEXT: kind-nylorun
-      NYLORUN_TEST_HOST_ADDRESS: 172.17.0.1
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
-      - run: npm install --global npm@11.15.0
-      - run: npm run setup
-      # The Runtime, Studio and sandboxes images from this PR, from the layer cache
-      # that cache.yml writes on main.
-      - uses: ./.github/actions/stack-images
-        with:
-          sandboxes: "true"
-      - uses: ./.github/actions/kind-sandboxes
-        with:
-          github-token: ${{ github.token }}
-          runtime-image: ${{ env.NYLORUN_RUNTIME_IMAGE }}
-      - name: Test dev
-        timeout-minutes: 10
-        run: npm run test:dev
-      - name: Test setup
-        timeout-minutes: 10
-        run: npm run test:setup
-  # Installation acceptance (I1–I9: one Tenant per installation) on the Docker
-  # stack with this PR's images, driven by the packed nylorun, CLI and
-  # @nylorun/admin under a temporary Host root; split into two groups with one
-  # stack each.
-  acceptance:
-    needs: scope
-    if: needs.scope.outputs.full == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        scenarios: ["I1,I2,I3,I4,I5", "I6,I7,I8,I9"]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      NYLORUN_RUNTIME_IMAGE: nylorun-runtime:ci
-      NYLORUN_STUDIO_IMAGE: nylorun-studio:ci
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
-      - run: npm install --global npm@11.15.0
-      - run: npm run setup
-      # The Runtime and Studio images from this PR, from the layer cache that
-      # cache.yml writes on main.
-      - uses: ./.github/actions/stack-images
-      - name: Installation acceptance
-        timeout-minutes: 15
-        run: npm run test:acceptance -- --only ${{ matrix.scenarios }}
-  # macOS, the other supported developer OS (Windows developers use WSL2, which
-  # is Linux): the CLI, which runs on the developer's machine, plus supervisor
-  # and release tooling. The Runtime and Studio run in Linux containers, so
-  # their tests stay on ubuntu (`check`, `integration`, `stack`).
+          if [[ -n "$BASE" ]] && ! git diff --quiet "$BASE" HEAD -- .release/plan.json; then
+            npm run release:check -- --built
+          fi
   macos:
-    needs: scope
-    if: needs.scope.outputs.full == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -246,341 +56,18 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
-      # Bundled npm is enough: these tests only run npm ci and npm install.
-      - run: npm ci
-      # Workspaces run in flag order: keep dependency order. nylorun (with
-      # nylo) needs core and admin, and agents for its tests; the deprecated
-      # CLI runs nylorun's nylo.
-      - run: npm run build --workspace @nylorun/core --workspace @nylorun/harness --workspace @nylorun/agents --workspace @nylorun/admin --workspace nylorun --workspace @nylorun/cli
-      - name: nylorun and CLI tests
-        run: npm test --workspace nylorun --workspace @nylorun/cli
-      - name: Supervisor and release tooling
-        run: node --test scripts/test/processes.test.mjs scripts/test/development.test.mjs scripts/test/release.test.mjs scripts/test/version-policy.test.mjs scripts/test/pins.test.mjs
-  # Runtime integration tests against the Docker test stack (Postgres 17,
-  # Restate, s2-lite, RustFS, and the OTel Collector of the tracing end-to-end test) in
-  # runtime/server/test/stack/compose.yaml, with test
-  # Tenants in Postgres. They include the failure suite
-  # (runtime/server/test/failure/), which recreates the stack's Restate, and
-  # the BlobStore conformance suite against the stack's RustFS. Then the runtime unit suite
-  # with the gates over HTTP (NYLORUN_TEST_MODEL_GATE=http).
-  integration:
-    needs: scope
-    if: needs.scope.outputs.full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
       - run: npm install --global npm@11.15.0
       - run: npm ci
-      # Workspaces run in flag order: keep dependency order.
-      - run: npm run build --workspace @nylorun/core --workspace @nylorun/agents --workspace @nylorun/admin --workspace @nylorun/harness --workspace @nylorun/runtime
-      # With the `traces` profile: the stock OpenTelemetry Collector of the tracing end-to-end test.
-      - name: Start the test stack
-        env:
-          NYLORUN_TEST_PROFILES: traces
-        run: bash scripts/ci/start-stack.sh full
-      - name: Runtime integration tests
-        env:
-          NYLORUN_TEST_STACK: "1"
-          NYLORUN_TEST_S3_ENDPOINT: http://127.0.0.1:59000
-        run: npm run test:integration --workspace @nylorun/runtime
-      # `check` runs the unit suite with the gates in process; this runs it again with model
-      # calls, remote MCP, HTTP tools and keys crossing a gates service on 127.0.0.1 with run
-      # tokens, as the local stack does.
-      - name: Runtime unit tests, gates over HTTP
-        env:
-          NYLORUN_TEST_MODEL_GATE: http
-        run: npm test --workspace @nylorun/runtime
-      - name: Test stack logs
-        if: failure()
-        run: docker compose -f runtime/server/test/stack/compose.yaml --profile traces logs --no-color
-      - name: Stop the test stack
-        if: always()
-        run: npm run test:stack:down --workspace @nylorun/runtime
-  # `nylorun start` on Linux with the Runtime and Studio images built from this
-  # PR, under a temporary Host root: status, /ready (Postgres, Restate, S2), the
-  # stack's Tenant through @nylorun/admin, a Studio login, a Project linked by
-  # `nylorun start`, the Restate identity key,
-  # UID/GID ownership of the bind-mounted Host root, then `nylorun reset`. In
-  # parallel, the killed-Worker failure case on its own stack (test:failure): the
-  # runtime container killed mid model call (`docker compose kill`), then
-  # started; the effect must become uncertain with no second model call
-  # (scripts/smoke-failure.mjs), and the harness container killed mid model call. test:acceptance:access: subjects, scopes and owner isolation on
-  # one Tenant, through app.as(...) (scripts/acceptance/access.mjs).
-  # test:redteam: what code in the harness container can reach, from a container
-  # of the harness service's own definition (scripts/smoke-redteam.mjs).
-  stack:
-    needs: scope
-    if: needs.scope.outputs.full == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        smoke: ["test:stack", "test:failure", "test:acceptance:access", "test:redteam"]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      NYLORUN_RUNTIME_IMAGE: nylorun-runtime:ci
-      NYLORUN_STUDIO_IMAGE: nylorun-studio:ci
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
-      - run: npm install --global npm@11.15.0
-      - run: npm ci
-      # Workspaces run in flag order: keep dependency order.
-      - run: npm run build --workspace @nylorun/core --workspace @nylorun/harness --workspace @nylorun/agents --workspace @nylorun/admin --workspace nylorun --workspace @nylorun/cli
-      # The Runtime and Studio images from this PR, from the layer cache that
-      # cache.yml writes on main. The release workflow builds the same
-      # Dockerfiles for amd64 and arm64.
-      - uses: ./.github/actions/stack-images
-      - name: Smoke ${{ matrix.smoke }}
-        timeout-minutes: 15
-        run: npm run ${{ matrix.smoke }}
-  # Newest Node line with its bundled npm, as a consumer would run it.
-  consumers:
-    needs: scope
-    if: needs.scope.outputs.full == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [26.x]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
-      - run: npm ci
-      # The runtime tests keep every Tenant in the test stack's Postgres.
-      - name: Start the test stack
-        run: bash scripts/ci/start-stack.sh full
-      # Declared workspace order is dependency order; each check builds its package.
-      - run: npm run check --workspaces
-      - name: Stop the test stack
-        if: always()
-        run: npm run test:stack:down --workspace @nylorun/runtime
-  # The sandboxes service (sandboxes/, Go) and sandbox pods on kind, in two legs of
-  # about the same length, each on a kind cluster of its own whose API server listens
-  # on docker0's gateway (scripts/sandbox/kind.yaml). Every suite runs `nylorun sandbox
-  # enable` itself, which installs agent-sandbox v1.0.10.
-  #
-  # service: go vet and go test; the API server checked from a Compose-style
-  # container; the service suite with busybox pods
-  # (scripts/sandbox/service-suite.mjs): enable probes NetworkPolicy, then create,
-  # suspend and resume with the service restarted mid-operation, delete, and no
-  # docker.sock anywhere; the network invariant and the red-team from inside
-  # the sandbox namespace (scripts/sandbox/pod-stack.mjs), each on a Tenant of its own
-  # with a joined pod sandbox.
-  #
-  # pods: pod sandboxes end to end (scripts/sandbox/suite.mjs); a custom
-  # harness as a pod's image (scripts/sandbox/harness-pod.mjs); the manifest and move end-to-end tests
-  # (scripts/sandbox/t2-exit.mjs, t3-exit.mjs).
-  sandboxes:
-    needs: scope
-    if: needs.scope.outputs.full == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        leg: [service, pods]
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    env:
-      NYLORUN_RUNTIME_IMAGE: nylorun-runtime:ci
-      NYLORUN_SANDBOXES_IMAGE: nylorun-sandboxes:ci
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v7
-        if: matrix.leg == 'service'
-        with:
-          go-version-file: sandboxes/go.mod
-          cache-dependency-path: sandboxes/go.sum
-      - name: go vet and go test
-        if: matrix.leg == 'service'
-        working-directory: sandboxes
-        run: |
-          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-          go vet ./...
-          go test ./...
-      # The Runtime's Helm chart (charts/nylorun-runtime) lints and renders, bundled and on GCP.
-      - uses: azure/setup-helm@v5
-        if: matrix.leg == 'service'
-        with:
-          version: v3.19.0
-      - name: helm lint and template
-        if: matrix.leg == 'service'
-        run: |
-          helm lint charts/nylorun-runtime
-          helm template t charts/nylorun-runtime --kube-version 1.37.0 > /tmp/chart.yaml
-          # The engine takes its tokens and admin key only as 32 bytes of hex.
-          for key in gatesToken harnessToken sandboxesToken adminKey; do
-            grep -Eq "^  ${key}: \"[0-9a-f]{64}\"$" /tmp/chart.yaml || { echo "${key} is not 32 bytes of hex"; exit 1; }
-          done
-          # /metrics: port 9464 on the runtime and gateway containers and internal Services.
-          [ "$(grep -c '{ name: metrics, containerPort: 9464 }' /tmp/chart.yaml)" = 2 ]
-          [ "$(grep -c '{ name: metrics, port: 9464, targetPort: metrics }' /tmp/chart.yaml)" = 2 ]
-          helm template t charts/nylorun-runtime --kube-version 1.37.0 \
-            --set 'metrics.from[0].namespaceSelector.matchLabels.team=monitoring' | grep -q 'team: monitoring'
-          helm template t charts/nylorun-runtime --kube-version 1.37.0 -f charts/nylorun-runtime/values-gcp.example.yaml >/dev/null
-          helm template t charts/nylorun-runtime --kube-version 1.37.0 --set keysProvider.enabled=true --set restate.snapshots.enabled=false >/dev/null
-          # The keys provider names the outside credential source for a person's keys (its URL; the
-          # token from a Secret, read at install), and gets hostAliases, to reach it as the gateway does.
-          helm template t charts/nylorun-runtime --kube-version 1.37.0 --set keysProvider.enabled=true --set restate.snapshots.enabled=false \
-            --set keysProvider.outside.url=https://bot.example.dev/connections-edge/provider \
-            --set keysProvider.outside.tokenSecret.name=shared --set keysProvider.outside.tokenSecret.key=token \
-            --set 'hostAliases[0].ip=10.0.0.10' --set 'hostAliases[0].hostnames[0]=bot.example.dev' > /tmp/chart-keys.yaml
-          grep -q 'outside.*https://bot.example.dev/connections-edge/provider' /tmp/chart-keys.yaml
-          [ "$(grep -c -- '- bot.example.dev$' /tmp/chart-keys.yaml)" = 4 ]
-          # Without a token Secret, an outside source is refused rather than asked with no token.
-          if helm template t charts/nylorun-runtime --kube-version 1.37.0 --set keysProvider.enabled=true --set restate.snapshots.enabled=false \
-            --set keysProvider.outside.url=https://bot.example.dev/connections-edge/provider >/dev/null 2>&1; then
-            echo "Expected the chart to reject an outside provider without its token Secret"
-            exit 1
-          fi
-          # extraEnv, the runtime's ServiceAccount annotations and a load balancer Service.
-          helm template t charts/nylorun-runtime --kube-version 1.37.0 --set service.type=LoadBalancer \
-            --set 'serviceAccount.annotations.iam\.gke\.io/gcp-service-account=x@p.iam.gserviceaccount.com' \
-            --set 'extraEnv.runtime[0].name=NYLORUN_TUNING' --set 'extraEnv.runtime[0].value={}' \
-            --set 'hostAliases[0].ip=10.0.0.10' --set 'hostAliases[0].hostnames[0]=tools.example.com' > /tmp/chart-extra.yaml
-          [ "$(grep -c 'tools.example.com' /tmp/chart-extra.yaml)" = 3 ]
-          grep -q 'name: NYLORUN_TUNING' /tmp/chart-extra.yaml
-          grep -q 'type: LoadBalancer' /tmp/chart-extra.yaml
-          grep -q 'iam.gke.io/gcp-service-account: x@p.iam.gserviceaccount.com' /tmp/chart-extra.yaml
-          # extraCaCerts: a ConfigMap mounted into the runtime and gateway, named by NODE_EXTRA_CA_CERTS.
-          printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' > /tmp/extra-ca.pem
-          helm template t charts/nylorun-runtime --kube-version 1.37.0 --set-file extraCaCerts=/tmp/extra-ca.pem > /tmp/chart-ca.yaml
-          grep -q 'name: t-extra-ca' /tmp/chart-ca.yaml
-          [ "$(grep -c 'name: NODE_EXTRA_CA_CERTS, value: /run/nylorun/extra-ca/ca.pem' /tmp/chart-ca.yaml)" = 2 ]
-          [ "$(grep -c 'name: extra-ca, mountPath: /run/nylorun/extra-ca, readOnly: true' /tmp/chart-ca.yaml)" = 2 ]
-          if grep -q 'NODE_EXTRA_CA_CERTS' /tmp/chart.yaml; then
-            echo "Unexpected NODE_EXTRA_CA_CERTS in the default chart"
-            exit 1
-          fi
-          # The ingress host joins the Runtime's allowed Hosts as host:port (a port-less Host means 443).
-          helm template t charts/nylorun-runtime --kube-version 1.37.0 --set ingress.host=runtime.example.dev \
-            | grep -q 'localhost:4000,127.0.0.1:4000,runtime.example.dev:443"'
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/package-lock.json
-      - run: npm install --global npm@11.15.0
-      - run: npm ci
-      # Workspaces run in flag order: keep dependency order.
-      - run: npm run build --workspace @nylorun/core --workspace @nylorun/harness --workspace @nylorun/agents --workspace @nylorun/admin --workspace nylorun --workspace @nylorun/cli
-      - uses: ./.github/actions/stack-images
-        with:
-          sandboxes: "true"
-      # busybox is the probe of the service suite and pod-stack.mjs.
-      - uses: ./.github/actions/kind-sandboxes
-        with:
-          github-token: ${{ github.token }}
-          runtime-image: ${{ env.NYLORUN_RUNTIME_IMAGE }}
-          images: ${{ matrix.leg == 'service' && 'busybox:1.37.0' || '' }}
-      # S0: a container on a Compose network verifies the API server's certificate at
-      # docker0's gateway, as the sandboxes service does. (The enable probe checks the
-      # pod → host route and kindnet's ipBlock /32 + port enforcement.)
-      - name: S0 API route from a Compose network
-        if: matrix.leg == 'service'
-        run: |
-          server=$(kubectl config view --minify --context kind-nylorun -o jsonpath='{.clusters[0].cluster.server}')
-          echo "API server: $server"
-          kubectl config view --minify --raw --context kind-nylorun \
-            -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "$RUNNER_TEMP/kind-ca.crt"
-          docker network create nylorun-s0
-          docker run --rm --network nylorun-s0 --add-host host.docker.internal:host-gateway \
-            -v "$RUNNER_TEMP/kind-ca.crt:/ca.crt:ro" curlimages/curl:8.16.0 \
-            -sS --max-time 10 --cacert /ca.crt "$server/version"
-          docker network rm nylorun-s0
-      - name: Sandboxes service suite
-        if: matrix.leg == 'service'
-        timeout-minutes: 25
-        run: npm run test:sandboxes:service -- --context kind-nylorun --host-address 172.17.0.1
-      - name: Sandbox network invariant
-        if: matrix.leg == 'service'
-        timeout-minutes: 15
-        run: npm run test:sandboxes:network -- --context kind-nylorun --host-address 172.17.0.1
-      - name: Sandbox red-team
-        if: matrix.leg == 'service'
-        timeout-minutes: 15
-        run: npm run test:sandboxes:redteam -- --context kind-nylorun --host-address 172.17.0.1
-      - name: Pod sandboxes suite
-        if: matrix.leg == 'pods'
-        timeout-minutes: 35
-        run: npm run test:sandboxes -- --context kind-nylorun --host-address 172.17.0.1
-      - name: Custom harness pod
-        if: matrix.leg == 'pods'
-        timeout-minutes: 25
-        env:
-          NYLORUN_EXAMPLE_HARNESS_IMAGE: nylorun-example-harness:ci
-        run: |
-          docker build --file examples/harness-minimal/Dockerfile --tag "$NYLORUN_EXAMPLE_HARNESS_IMAGE" .
-          kind load docker-image --name nylorun "$NYLORUN_EXAMPLE_HARNESS_IMAGE"
-          npm run test:sandboxes:harness -- --context kind-nylorun --host-address 172.17.0.1
-      # The publish end-to-end test as one scenario: nylorun apply on three files publishes the agent
-      # triage, its session triage-inbox runs in a pod workspace of its own, an undeclared secret is
-      # refused at publish, and Studio lists the session.
-      - name: Sessions in workspaces of their own, end to end
-        if: matrix.leg == 'pods'
-        timeout-minutes: 25
-        env:
-          NYLORUN_STUDIO_IMAGE: nylorun-studio:ci
-        run: npm run test:t2-exit -- --context kind-nylorun --host-address 172.17.0.1
-      # The repoint end-to-end test as one scenario: sessions keep the version they opened on, and a
-      # session on a version with other sandbox settings repoints the workspace while no turn runs,
-      # keeping its id, vault and /workspace.
-      - name: Sessions keep their version and repoint a workspace, end to end
-        if: matrix.leg == 'pods'
-        timeout-minutes: 25
-        run: npm run test:t3-exit -- --context kind-nylorun --host-address 172.17.0.1
-      - name: Cluster diagnostics
-        if: failure()
-        run: |
-          kubectl --context kind-nylorun get nodes,pods,sandboxes,pvc,networkpolicies -A -o wide || true
-          kubectl --context kind-nylorun -n agent-sandbox-system logs deployment/agent-sandbox-controller --tail=200 || true
-          docker ps -a
-  # Only the queue summary is named ci. A PR's scope job permits queue
-  # entry, and its fast feedback is reported separately as ci (pull_request).
+      - run: npm run build
+      - run: npm test --workspace nylorun
+      - run: npm run test:tooling
   ci:
     if: always()
-    needs: [scope, check, runtime-unit, smoke-starter, smoke-dev, acceptance, macos, consumers, integration, stack, sandboxes]
-    name: ${{ github.event_name == 'merge_group' && 'ci' || format('ci ({0})', github.event_name) }}
+    needs: [check, macos]
+    # A push has a name of its own, so publishing reads the merge queue's result.
+    name: ${{ github.event_name == 'push' && 'ci (push)' || 'ci' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every job of the tier to pass
-        env:
-          FULL: ${{ needs.scope.outputs.full }}
-          NEEDS: ${{ toJSON(needs) }}
+      - run: '[[ "${{ needs.check.result }}" == success && "${{ needs.macos.result }}" == success ]]'
         shell: bash
-        # Every job must succeed, except that a fast run skips the full tier.
-        run: |
-          [[ "$FULL" == true || "$FULL" == false ]] || exit 1
-          failed=$(jq -r --arg full "$FULL" '
-            to_entries[]
-            | select(.value.result != "success")
-            | select(($full != "true" and .value.result == "skipped" and (.key | IN("scope", "check", "runtime-unit") | not)) | not)
-            | "\(.key): \(.value.result)"' <<<"$NEEDS")
-          echo "${failed:-every job of the tier passed}"
-          [[ -z "$failed" ]]

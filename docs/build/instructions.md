@@ -53,7 +53,7 @@ heading, a section per plugin with a tool on. `nylorun check <dir> --explain`
 lists the blocks an agent gets, and `previewTurn()` returns the whole text
 offline. See [Engine features](agent-manifests.md#engine-features).
 
-A [custom harness](harness.md) writes its own.
+A custom harness writes its own.
 
 ## AGENTS.md in the workspace
 
@@ -84,12 +84,12 @@ instructions. There is nothing to turn on.
   reads, and how many folders a call is looked up for
   (`harness.agentsMdFileBytes`, `harness.agentsMdCallBytes`,
   `harness.agentsMdFolders` and the compaction's `agentsMdBytes` in
-  [Host tuning](../self-hosting/docker-compose.md#host-tuning)). A file cut
+  Host tuning). A file cut
   short says so, and the model reads the rest itself.
 
 Each file the model gets is recorded as a `context.injected` event of kind
 `agents_md`, with the file's path, size and whether it is `new`, `updated` or
-`removed`. A [custom harness](harness.md) reads its own.
+`removed`. A custom harness reads its own.
 
 ## For one turn
 
@@ -110,8 +110,8 @@ For one turn:
   the version: other instructions, and fewer tools. It cannot add tools or
   change the agent's skills.
 
-Request shapes are on the [Runtime API](../reference/runtime-api.md) and
-[Sessions](../run/sessions.md).
+Request shapes are on the Runtime API and
+Sessions.
 
 Do not put secrets in instructions, manifests or message context. They become
 history.
@@ -119,4 +119,4 @@ history.
 ## Next step
 
 - [MCP](mcp.md): Give the model tools from a remote MCP server.
-- [Sessions](../run/sessions.md): Open a session and send input.
+- [Agent folders](agent-manifests.md): The files of an agent.

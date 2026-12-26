@@ -1,0 +1,50 @@
+{
+  "name": "@nylorun/runtime",
+  "version": "0.88.0-beta",
+  "description": "The code every Nylorun Runtime runs: model calls, MCP connections, sandbox tools and approval rules.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nylorun/agents.git",
+    "directory": "runtime/shared"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    "./shared/*": {
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "npm run clean && node ../../scripts/check-typescript-version.mjs && tsc -p tsconfig.json",
+    "check": "npm run build && npm test",
+    "test": "vitest run",
+    "prepack": "npm run build",
+    "clean": "node -e \"import('node:fs').then(({rmSync})=>rmSync('dist',{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.9.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@nylorun/core": "0.79.1-beta",
+    "@nylorun/harness": "0.46.1-beta"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^5.1.2"
+  }
+}

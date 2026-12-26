@@ -123,7 +123,7 @@ describe("agent folders: approval is tool policy", () => {
       ["approval_removed", "AGENT.md", 8],
       ["approval_removed", "mcp.json", 6],
     ]);
-    for (const item of refused) expect(item.message).toContain("nylorun tenant tool-policy");
+    for (const item of refused) expect(item.message).toContain("tool-policy.json");
   });
 });
 
@@ -312,7 +312,7 @@ describe("agent folders: secrets warn, and the folder still compiles", () => {
       ["tool_policy_file", "github.policy.json"],
       ["tool_policy_file", "tool-policy.json"],
     ]);
-    expect(warnings(result.diagnostics)[0]!.message).toContain("nylorun tenant tool-policy");
+    expect(warnings(result.diagnostics)[0]!.message).toContain("PUT /v1/tenant/tool-policy");
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ severity: "note", code: "file_not_compiled", file: "docs/policy.json" }));
   });
 });

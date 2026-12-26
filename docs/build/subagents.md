@@ -38,7 +38,7 @@ instructions and the task, nothing of the parent's conversation, and only its
 final text (or its `.output()` result) comes back.
 
 The child is part of the parent's manifest, so one publish of the parent
-publishes both. Children run on the session's [sandbox](../run/sandboxes.md),
+publishes both. Children run on the session's sandbox,
 with its disk and its vault's secrets, and keep their own tools, skills and
 MCP servers. Several delegation calls in one model response run in parallel.
 
@@ -58,7 +58,7 @@ that path).
 
 Delegation is one level deep: a subagent cannot use agents as tools
 (`delegation.nested`). Delegation is not an approval boundary. The Tenant's
-[tool policy](../run/tool-policy.md) decides a child's MCP calls like the
+tool policy decides a child's MCP calls like the
 parent's, with `agent` set to the child's id (a rule that names the parent
 covers its children too): `deny` fails a call to the child's model, and `ask`
 holds it and pauses the parent's turn until it is approved on the parent's

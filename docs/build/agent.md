@@ -20,7 +20,7 @@ await client.createSession({ agent: "assistant", message: "Where is order A-1001
 
 * `Agent({ id, name?, description?, metadata? })` takes identity only. `id` is
   the agent's name once published, the one sessions name; `name` is the label
-  Studio shows.
+  a person reads.
 * `.instructions()` tells the model what to do. See [Instructions](instructions.md).
 * `.mcp()` declares remote MCP servers, whose tools the model calls as
   `<server>__<tool>`. See [MCP](mcp.md) and [Tools](tools.md).
@@ -35,8 +35,7 @@ and never calls your code during a session.
 
 `.model("<provider>/<model>")` names the model the agent runs on, as `model:`
 in `AGENT.md` does; on a subagent, the model its calls use. Left out, the
-Tenant chooses it, and a subagent runs on its parent's. See
-[Models](../run/models.md).
+Tenant chooses it, and a subagent runs on its parent's.
 
 ## The builder's methods
 
@@ -70,8 +69,8 @@ them.
 
 There is no `http()`: an HTTP tool is not supported. Serve the operation from
 a remote MCP server and declare it with `.mcp()`. Memory and triggers are not
-in this release; see [Agent memory](../run/memory.md) and
-[Triggers](../run/triggers.md).
+in this release; see Agent memory and
+Triggers.
 
 ## Reuse
 
@@ -126,7 +125,8 @@ Skills need a sandbox: publish an agent with skills with `runtime: { kind:
 
 ## Publish it
 
-An agent runs once it is published with the runtime section it needs:
+A server Runtime runs an agent once it is published with the runtime section it
+needs. To run one on your computer, write it as an [agent folder](agent-manifests.md).
 
 <!-- doc-test: typescript -->
 ```ts
@@ -154,7 +154,7 @@ console.log(session.id);
 | `name`        | The agent's `id`           | The name it is published under.                                                                                  |
 | `description` | The agent's `description`  |                                                                                                                  |
 | `metadata`    | The agent's `metadata`     |                                                                                                                  |
-| `harness`     | `nylorun`                  | The harness that runs the loop (`harness.id`). See [Harness](harness.md).                                       |
+| `harness`     | `nylorun`                  | The harness that runs the loop (`harness.id`).                                       |
 | `loop`        | None                       | The harness's own settings (`harness.loop`), such as `compaction`. See [Loop settings](agent-manifests.md#loop-settings). |
 
 A second argument takes `ifMatch`, the version you read (`0` for a new agent):
@@ -163,7 +163,7 @@ a publish over a newer one is `412 manifest_changed`.
 A publish that changes nothing answers the latest version with
 `unchanged: true`. Each other publish is a new version. A session keeps the
 version it opened on, so a new version reaches new sessions only; name a
-version with `name@n` to pin one. See [Agents](../run/agents.md).
+version with `name@n` to pin one.
 
 `publish` refuses, before it sends anything:
 
@@ -171,7 +171,7 @@ version with `name@n` to pin one. See [Agents](../run/agents.md).
   but the Runtime runs agents from their manifests alone. Serve it from a
   remote MCP server";
 * `approval` on a tool or server: approvals are the Tenant's
-  [tool policy](../run/tool-policy.md);
+  tool policy;
 * `kind: "virtual"` (`virtual_sandbox_removed`);
 * memory and triggers (`builtin_unavailable`), not in this release;
 * a runtime section that misses the agent's [requires](#requires)
@@ -202,8 +202,7 @@ console.log(`v${plan.from ?? 0} -> v${plan.to}`, plan.unchanged, plan.changes, p
 It answers the version a publish would move from and to (`from`, `to`,
 `unchanged`), each change by section and path, `errors` (the gaps between the
 sections and the SDK's own refusals included) and `warnings`. The skill files
-are still uploaded, since the Runtime stores files by content. For an agent
-folder, `nylorun apply <dir> --dry-run` does the same.
+are still uploaded, since the Runtime stores files by content.
 
 ## Requires
 
@@ -216,17 +215,10 @@ it does not fit (`ManifestGapsError`), naming each gap, such as
 
 ## Convert to a folder
 
-```sh
-npx nylorun export --folder assistant
-```
-
-`export --folder` writes a published agent out as an agent folder (its latest
-version, or `assistant@3`) to `./assistant`, says whether the folder compiles
-back to the same manifest, and notes what it writes differently: a skill's
-files are not in a manifest, so copy them in. It writes over no file.
-`folderOfManifest(manifest)` from `@nylorun/agents` is the same converter, and
-returns `{ files, exact, notes }`. See
-[Convert](agent-manifests.md#convert).
+`folderOfManifest(manifest)` from `@nylorun/agents` writes a manifest as an agent
+folder and returns `{ files, exact, notes }`: the files, whether they compile back
+to the same manifest, and what it writes differently. A skill's files are not in a
+manifest, so copy them in. See [Convert](agent-manifests.md#convert).
 
 ## Details
 
@@ -258,7 +250,7 @@ returns `{ files, exact, notes }`. See
 > The manifest is readable by anyone with `agents:read`. Do not put API keys
 > or tokens in instructions, URLs or headers. A server's credential is a
 > secret of the session, bound to the server's URL. See
-> [MCP](mcp.md#credentials) and [Secrets and credentials](../run/credentials.md).
+> [MCP](mcp.md#credentials) and Secrets and credentials.
 
 ## Names
 
@@ -286,7 +278,7 @@ adds:
 | Tools                                                            | When                                                                          |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `bash`, `read`, `write`, `edit`, `grep`, `glob`                  | The runtime section has a sandbox (kind `pod`).                               |
-| `share_file`, `read_result`                                      | Always ([Files](../run/files.md)).                                            |
+| `share_file`, `read_result`                                      | Always.                                            |
 | `read_input`                                                     | Without a sandbox (with one, inputs are at `/workspace/inputs`).              |
 | `load_skill`, `read_skill_resource`                              | The agent has skills (`read_skill_resource` when a skill has other files).    |
 | `tool_search`, `tool_call`                                       | The session's MCP tools are [deferred](mcp.md#deferred-tools).                |
@@ -297,4 +289,4 @@ the Runtime's plugins it uses, whose tools the model reads as `nylorun__<tool>`.
 ## Next step
 
 - [MCP](mcp.md): Give the agent tools from a remote MCP server.
-- [Sessions](../run/sessions.md): Open a session and send input.
+- [Agent folders](agent-manifests.md): Write the same agent as files, and run them on your computer.

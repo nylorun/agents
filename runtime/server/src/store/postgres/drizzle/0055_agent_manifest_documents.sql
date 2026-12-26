@@ -1,1 +1,0 @@
-ALTER TABLE "nylorun"."agent_manifests" ADD COLUMN "document" json;

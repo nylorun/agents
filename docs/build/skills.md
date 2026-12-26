@@ -49,16 +49,15 @@ refuses such a folder offline.
 The manifest names each file by path and SHA-256 (`skills.<name>.files`). The
 build skips `.git/`, `node_modules/`, OS files such as `.DS_Store`, and `.env`
 and `.env.*` files. No file and no count of files has a limit of its own: one
-skill's files hold at most the Tenant's skill limit together (2 GiB by default;
-`npx nylorun tenant settings skills`), and a runtime section's
-`limits.skills.totalBytes` may set a lower one. The publish checks it.
+skill's files hold at most a server Runtime's skill limit together, and a runtime
+section's `limits.skills.totalBytes` may set a lower one.
 
-`client.agents.publish` and `npx nylorun apply` upload the files the Runtime
-does not hold, then publish the agent. The Runtime refuses a manifest that
+`client.agents.publish` uploads the files a server Runtime does not hold, then
+publishes the agent. The Runtime refuses a manifest that
 names a file it lacks (`400 definition_files_missing`, with the hashes in
 `details.missing`). `client.files` uploads them by hand:
 `PUT /v1/definition-files/sha256:<hex>` with the raw bytes, and `HEAD` to check. See the
-[Runtime API](../reference/runtime-api.md).
+Runtime API.
 
 ## Serving
 
@@ -83,12 +82,12 @@ replaced: a session and its subagents, on different versions of an agent, can
 share a sandbox and run turns at once without changing each other's files. The instructions
 and `load_skill`'s `sandboxPath` give the folder. In a `SKILL.md`, name the
 skill's files by paths relative to its own folder, never `/skills/<name>/`. A
-[custom harness](harness.md) serves skills its own way, or not at all.
+custom harness serves skills its own way, or not at all.
 
 Each call of a skill names it: `tool.completed` and `session.toolCalls()` carry
 `skill` for `load_skill` and `read_skill_resource`, and for a sandbox tool whose
 input names the skill's folder, with the skill's `plugin` when a plugin brought
-it. See [Events](../run/events.md).
+it.
 
 ## Skills only a person starts
 
@@ -129,7 +128,7 @@ The Runtime announces this as the Host feature `person-started-skills`.
 A skill whose CLI needs a key, such as `gh` or `aws`, gets it from an
 `environment_secret` of the session, without the value
 entering the sandbox: the sandbox's egress adds it to requests to the secret's
-`allowedHosts`. See [Secrets and credentials](../run/credentials.md). In an
+`allowedHosts`. In an
 [agent folder](agent-manifests.md#skills), list the environment variables a
 skill's scripts read in `AGENT.md`'s `skills` block, and declare each as a
 slot in `runtime.json`:
@@ -176,14 +175,13 @@ pr-bot/AGENT.md:6:14 error: harness.skills.open-pr.secrets "GH_TOKEN" is not a s
 pr-bot: 1 error
 ```
 
-Write the value into the session's secrets, before or after its first turn:
-`npx nylorun sessions secrets put <session> GH_TOKEN`, with the value on
-standard input.
+On your computer, put the value in [`.env`](../run/local.md#keys). A server Runtime
+keeps it with the session.
 
 `secrets` in a skill's `SKILL.md` frontmatter is deprecated, since Agent Skills
 does not define it. An agent folder refuses it (`skill_secrets`), and
 `npx nylorun check --fix` or `npx nylorun migrate folder` moves the list to
-`AGENT.md`. `.skills()`, `.plugin()`, `composeManifest()` and `nylorun apply`
+`AGENT.md`. `.skills()`, `.plugin()`, and `composeManifest()`
 on the deprecated [three-file format](agent-manifests.md#three-files) still
 read it; `.skills()` emits a `DeprecationWarning`. A skill whose `secrets` is
 not a list of environment variable names is skipped with a warning.
