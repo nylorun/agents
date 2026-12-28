@@ -29,7 +29,12 @@ model runs see that machine, never yours:
 - `--localhost 3000` lets the agent open port 3000 of your computer, as its own
   `http://localhost:3000`. The image needs Node for it.
 
-When the machine can't start, the run stops and says why.
+When the machine can't start, the run stops and says why. It checks for virtual machine support before
+it downloads anything for the machine. On Linux, your user must be able to open `/dev/kvm`:
+
+```sh
+sudo usermod -aG kvm $USER   # then sign out and in again
+```
 
 ## Keys
 

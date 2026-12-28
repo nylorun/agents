@@ -4,7 +4,7 @@
  * between turns; `/workspace` is a folder of this computer.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { accessSync, constants, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import type { Sandbox } from "microsandbox";
@@ -78,6 +78,24 @@ function machineHome(home: string): string {
   return path;
 }
 
+/** Why this computer can't start virtual machines, and what to change; nothing when it can. */
+export function machineProblem(
+  platform: string = process.platform,
+  arch: string = process.arch,
+  openKvm: () => void = () => accessSync("/dev/kvm", constants.R_OK | constants.W_OK),
+): string | undefined {
+  if (platform === "darwin" && arch === "arm64") return undefined;
+  if (platform !== "linux") return "The agent's computer is a virtual machine, which needs a Mac with an Apple chip, or Linux with KVM";
+  try {
+    openKvm();
+    return undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return "The agent's computer is a virtual machine, and this one has no /dev/kvm to run it. Turn on virtualization in the BIOS, or nested virtualization when this is a virtual machine itself";
+    return "The agent's computer is a virtual machine, and your user may not open /dev/kvm. Run `sudo usermod -aG kvm $USER`, sign out and in again, and run the agent again";
+  }
+}
+
 type Machines = typeof import("microsandbox");
 let machines: Promise<Machines> | undefined;
 /** `load` answers the microsandbox package: bundled with the app, installed once by the CLI. */
@@ -148,7 +166,7 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
 }
 
 /** A session's computer: its machine starts at the first call that needs it, and stops when idle. */
-export function openComputer(load: () => Promise<Machines>, options: ComputerOptions): Computer & { idle(): void } {
+export function openComputer(load: () => Promise<Machines>, options: ComputerOptions, problemOf: () => string | undefined = machineProblem): Computer & { idle(): void } {
   const { environment, settings, ports, report } = options;
   const repositories = mergeRepositories(environment.repositories, options.repositories);
   let machine: Promise<Sandbox> | undefined;
@@ -156,6 +174,8 @@ export function openComputer(load: () => Promise<Machines>, options: ComputerOpt
   let timer: NodeJS.Timeout | undefined;
 
   const start = async (): Promise<Sandbox> => {
+    const problem = problemOf();
+    if (problem) throw new ComputerError(problem);
     const at = performance.now();
     let sandbox: Sandbox;
     try {

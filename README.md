@@ -2,108 +2,114 @@
 
 # Nylorun
 
-**The open-source engine for AI agents.**<br>
-Write an agent as a folder of files. Run it on your own computer.
+## Fast, autonomous agents.
+
+Write an agent as a folder of files. Every session gets its own computer.<br>
+On your laptop, it is ready in about a second. When you need more, scale in the cloud.
 
 [![CI](https://github.com/nylorun/agents/actions/workflows/ci.yml/badge.svg)](https://github.com/nylorun/agents/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/nylorun/beta?label=nylorun&color=0b0b0b)](https://www.npmjs.com/package/nylorun)
 [![License](https://img.shields.io/badge/license-Apache--2.0-0b0b0b)](./LICENSE)
-[![Discussions](https://img.shields.io/github/discussions/nylorun/agents?color=0b0b0b)](https://github.com/nylorun/agents/discussions)
 
-[Docs](./docs/README.md) ·
 [Quickstart](#quickstart) ·
-[Write an agent](./docs/build/README.md)
+[Docs](./docs/README.md) ·
+[Write an agent](./docs/build/README.md) ·
+[Discussions](https://github.com/nylorun/agents/discussions)
+
+<img src="./docs/assets/how-it-works.svg" width="880" alt="Give every agent a computer, on your laptop or in the cloud. An agent is AGENT.md, skills and MCP. Four work at once, each on a computer of its own, and finish their work.">
 
 </div>
 
-> [!WARNING]
-> **Beta.** Formats and APIs change before 1.0. Upgrade every Nylorun package together, and read
-> [Moving from earlier releases](./docs/upgrading/migration.md) when a release removes something.
+Agents need a shell to do real work, and you should not have to give them yours. Nylorun gives each run
+a small Linux machine of its own, on your computer. The agent sees that machine and the one folder you
+share, and its commands see a placeholder in place of each key.
 
 ## Quickstart
 
-You need Node.js 24, a model provider's key, and a Mac with an Apple chip or Linux with KVM. There is
-no Docker to install and no account to make.
+You need Node.js 24, a model provider's key, and a Mac with an Apple chip or Linux with KVM. There is no
+Docker to install and no account to make.
+
+Run this in a repository of yours:
 
 ```sh
-npx nylorun@beta init hello
-echo 'ANTHROPIC_API_KEY=...' > .env
-npx nylorun@beta run hello "Write a haiku to haiku.txt" --model anthropic/claude-sonnet-5-5
+npx nylorun@beta init reviewer --description "Finds the riskiest code in a repository"
+export ANTHROPIC_API_KEY=...
+npx nylorun@beta run reviewer "Which file here most needs a test? Say why." \
+  --workspace . --model anthropic/claude-sonnet-5-5
 ```
 
-The agent's commands run in a small virtual machine, never on your computer. See
-[Run on this computer](./docs/run/local.md).
+The first run downloads about 260 MB, once. `--workspace .` shares this folder with the agent, which can
+change the files in it; leave it out and the agent gets a new, empty one.
+
+No key? Point `NYLORUN_MODEL_URL` at any OpenAI-compatible server, such as a model on your own computer,
+and use `--model custom/<model>`.
+
+## Write an agent
+
+An agent needs one file, `AGENT.md`:
+
+<!-- doc-test: folder reviewer AGENT.md -->
+```md
+---
+name: reviewer
+description: "Finds the riskiest code in a repository."
+model: anthropic/claude-sonnet-5-5
+---
+You review code. Read before you judge, and run the tests if there are any.
+Name the file and line for everything you report, worst first. Change nothing.
+```
+
+Add only the parts it needs:
+
+```text
+reviewer/
+├── AGENT.md            who it is and how it works
+├── environment.json    its computer: image, network, setup, keys by name
+├── mcp.json            MCP servers whose tools it calls
+├── skills/             procedures it loads when it needs them
+├── agents/             subagents it hands work to
+├── plugins/            Agent Plugins, as their authors published them
+└── tool-policy.json    which tool calls run, ask first or never run
+```
+
+`npx nylorun@beta check reviewer` finds mistakes by file and line.
+[Write an agent](./docs/build/README.md) covers each part.
 
 ## Why Nylorun
 
-- **Agents are files.** Instructions, skills, MCP servers, subagents and the computer the agent needs
-  sit in one folder. Review a change to it as you review code.
-- **The same agent everywhere.** The harness that runs the folder on your computer is the one
-  [Nylorun Managed Agents](https://docs.nylorun.com) runs in the cloud.
-- **Runs that survive.** Every step is saved before the next. A session goes on from its last step
-  after a crash.
-- **Your keys stay yours.** Keys come from `.env`. The agent's commands see a placeholder, and nothing
-  is stored.
-- **You decide what needs you.** Rules in the folder say which tool calls run, which wait for a person
-  and which never run.
+- **Isolated by default.** Every session runs in its own virtual machine, which reaches the sites you
+  list and nothing else.
+- **Your keys stay out of reach.** Keys come from `.env`. The agent's commands see a placeholder, and
+  the real key is added only to requests to the hosts you name.
+- **Runs that survive.** Every step is saved before the next, so `nylorun serve` picks a session up
+  from its last step after a crash.
+- **Files, not code.** Review a change to an agent as you review any other change.
+  [TypeScript](./docs/build/agent.md) works too.
+- **Open formats.** Tools are MCP servers, and skills are `SKILL.md` files.
 
-## Define an agent
+**A good fit** when you want an agent that runs commands, unattended, without trusting it with your
+computer. **Not a fit** when you want a chat assistant, need Windows or an Intel Mac, or want a hosted
+service. For the last one there is [Nylorun Managed Agents](https://docs.nylorun.com), which runs on
+the same harness.
 
-An agent folder needs one file, `AGENT.md`:
-
-<!-- doc-test: folder hello AGENT.md -->
-```md
----
-name: hello
-description: "Answers questions about orders."
----
-You are hello. Answer briefly, and ask for the order id when you need it.
-```
-
-Beside it go the parts the agent uses:
-
-| File | Holds |
-| --- | --- |
-| [`environment.json`](./docs/build/agent-manifests.md#environmentjson) | The computer it needs: image, network, setup, keys by name |
-| [`mcp.json`](./docs/build/mcp.md) | The MCP servers whose tools it calls |
-| [`skills/`](./docs/build/skills.md) | Procedures it loads when it needs them |
-| [`agents/`](./docs/build/subagents.md) | Subagents it hands work to |
-| [`plugins/`](./docs/build/plugins.md) | Agent Plugins, as their authors published them |
-| [`tool-policy.json`](./docs/run/local.md#approvals) | Which tool calls run, wait for a person or are refused |
-
-`npx nylorun@beta check hello` finds mistakes by file and line. The
-[Agent builder](./docs/build/agent.md) writes the same agent in TypeScript.
-
-## Do more with it
+## Go further
 
 | You want to | Use |
 | --- | --- |
-| Call the agent from your own program | [`nylorun serve`](./docs/run/local.md#an-http-api), an HTTP API on `127.0.0.1` |
-| Measure it on tasks | [`nylorun-harbor`](./integrations/harbor/README.md), which runs the folder on Harbor tasks |
-| Build a Runtime of your own | [`@nylorun/harness`](./harness/HOST_CONTRACT.md) and [`@nylorun/runtime`](./runtime/shared) |
-| Run agents for a team, in the cloud | [Nylorun Managed Agents](https://docs.nylorun.com) |
+| Call an agent from your own program | [`nylorun serve`](./docs/run/local.md#an-http-api), an HTTP API on `127.0.0.1` |
+| Decide which tool calls need a person | [Approvals](./docs/run/local.md#approvals) |
+| Measure an agent on tasks | [`nylorun-harbor`](./integrations/harbor/README.md) |
+| Build a Runtime of your own | [The harness host contract](./harness/HOST_CONTRACT.md) |
+
+## Status
+
+Nylorun is in beta, and formats and APIs change before 1.0.
+[Moving from earlier releases](./docs/upgrading/migration.md) says what to change when they do.
 
 ## Contributing
 
-This is a TypeScript monorepo with one small Rust program.
-[Packages](./docs/reference/packages.md) maps each folder to what it publishes. You need Node 24 and
-npm 11:
-
-```sh
-git clone https://github.com/nylorun/agents.git && cd agents
-npm run setup
-npm run check -- --built
-```
-
-Read [CONTRIBUTING.md](./CONTRIBUTING.md) for checks and pull requests.
-
-## Community
-
-- [Discussions](https://github.com/nylorun/agents/discussions) for questions and ideas
-- [Issues](https://github.com/nylorun/agents/issues) for bugs and feature requests
-- [SECURITY.md](./.github/SECURITY.md) to report a vulnerability privately
-- [Code of Conduct](./.github/CODE_OF_CONDUCT.md)
-
-## License
+Questions and ideas go in [Discussions](https://github.com/nylorun/agents/discussions), bugs in
+[Issues](https://github.com/nylorun/agents/issues). [CONTRIBUTING.md](./CONTRIBUTING.md) gets the
+repository running on your machine. Report a vulnerability [privately](./.github/SECURITY.md).
 
 [Apache-2.0](./LICENSE)

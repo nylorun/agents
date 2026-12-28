@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "browser",
+  "version": "1.0.0",
+  "description": "Uses a web page in Chromium. Needs an image with Python's Playwright and its Chromium, such as ghcr.io/nylorun/computer-browser:1."
+}

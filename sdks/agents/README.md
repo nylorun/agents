@@ -431,9 +431,6 @@ them into the session's secrets with `client.secrets`. Whatever the browser send
   answers `502` (`runtime_feature_missing`) without it. It loads no AG-UI
   package itself: the Runtime does the protocol work.
 
-A complete web backend with a test is in
-examples/src/ag-ui.
-
 Limitations: assistant text arrives once per model step (no token streaming);
 no reasoning, state, activity or subagent events, and an agent used as a tool
 shows only its result; frontend tools in `RunAgentInput.tools` are rejected

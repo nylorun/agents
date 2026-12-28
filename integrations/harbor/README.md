@@ -14,7 +14,7 @@ export ANTHROPIC_API_KEY=...
 
 git clone https://github.com/nylorun/agents && cd agents
 harbor run -p integrations/harbor/tasks \
-  -a nylorun_harbor:Nylorun --ak agent=examples/agents/qa \
+  -a nylorun_harbor:Nylorun --ak agent=integrations/harbor/qa \
   -m anthropic/claude-sonnet-5-5
 ```
 
@@ -34,7 +34,7 @@ its own MCP servers or skills is refused: add them to the folder.
 
 ## The QA tasks
 
-[`tasks/`](tasks) grades the QA agent:
+[`tasks/`](tasks) grades the QA agent in [`qa/`](qa), which opens a web app in a browser and says whether it works:
 
 | Task | The right verdict |
 | --- | --- |
