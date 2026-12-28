@@ -17,7 +17,7 @@ when changing it. Setup and the contributor loop are in [CONTRIBUTING.md](CONTRI
 | `images/computer-core/` | The small computers an agent's `environment.json` names, with a `smoke.sh` |
 | `sdks/agents/` | `@nylorun/agents`: agents in TypeScript, and the client of a server Runtime |
 | `cli/nylorun/` | `nylorun`: `init`, `check`, `run`, `serve` and `migrate` |
-| `integrations/harbor/` | `nylorun-harbor` (Python): runs an agent folder as a Harbor agent through `nylorun run --computer stdio`, and the QA agent's tasks. `pytest integrations/harbor/tests` |
+| `integrations/harbor/` | `nylorun-harbor` (Python): runs an agent folder as a Harbor agent through `nylorun run --computer stdio`, and the QA agent (`qa/`) with its tasks. `pytest integrations/harbor/tests` |
 | `scripts/` | Validation and release tooling |
 | `docs/` | The user docs (`build/`, `run/`, `a2a/`, `reference/`, `upgrading/`) |
 | `.changeset/` | Pending release notes |
