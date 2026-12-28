@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { agentFolders, loadAgent } from "../src/agent.js";
-import { networkOf } from "../src/computer.js";
+import { machineProblem, networkOf, openComputer } from "../src/computer.js";
 import type { Files } from "../src/files.js";
 import { answerOf } from "../src/http.js";
 import { SessionLog } from "../src/log.js";
 import { fillHeaders } from "../src/mcp.js";
 import { modelOf } from "../src/model.js";
 import { cloneCommand, mergeRepositories, repositoryHosts } from "../src/repositories.js";
+import { readSettings } from "../src/settings.js";
 import { folderOf } from "./fixtures.js";
 
 const AGENT = "---\nname: helper\ndescription: Helps\n---\nHelp.\n";
@@ -41,6 +42,33 @@ describe("an agent's version", () => {
   });
   it("names what is wrong in its rules", async () => {
     await expect(versionOf({ "tool-policy.json": '{"rules":[{"effect":"maybe"}]}' })).rejects.toThrow(/tool-policy\.json/);
+  });
+});
+
+describe("a computer that can't run virtual machines", () => {
+  const refused = (code: string) => () => {
+    throw Object.assign(new Error(code), { code });
+  };
+  it("is told what to change", () => {
+    expect(machineProblem("linux", "x64", refused("EACCES"))).toMatch(/usermod -aG kvm/);
+    expect(machineProblem("linux", "x64", refused("ENOENT"))).toMatch(/virtualization/);
+    expect(machineProblem("darwin", "x64")).toMatch(/Apple chip/);
+    expect(machineProblem("win32", "x64")).toMatch(/Apple chip.*Linux/);
+  });
+  it("is fine on a Mac with an Apple chip and on Linux with /dev/kvm open to the user", () => {
+    expect(machineProblem("darwin", "arm64")).toBeUndefined();
+    expect(machineProblem("linux", "arm64", () => undefined)).toBeUndefined();
+  });
+  it("hears it before anything is downloaded", async () => {
+    let loaded = false;
+    const load = async () => ((loaded = true), Promise.reject(new Error("downloaded")));
+    const computer = openComputer(
+      load,
+      { name: "x", environment: {}, folder: folderOf({}), ports: [], known: false, keys: {}, settings: readSettings(folderOf({})), report: () => undefined },
+      () => "No virtual machines here",
+    );
+    await expect(computer.readFile("a")).rejects.toThrow("No virtual machines here");
+    expect(loaded).toBe(false);
   });
 });
 
