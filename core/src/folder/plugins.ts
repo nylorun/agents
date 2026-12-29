@@ -14,7 +14,8 @@
  *   headers are used as written: no `${NAME}` slot is derived from them, as the agent's own
  *   `mcp.json` does. `AGENT.md`'s `credential` gives a plugin's server its slot.
  * - Each skill of `skills/` is read as the agent's own skills are, and one that does not conform
- *   to Agent Skills is skipped with warnings.
+ *   to Agent Skills is skipped with warnings. A frontmatter key Agent Skills does not have is a
+ *   warning and the skill loads: hosts read keys of their own.
  *
  * Its other files are the package's: kept with the source and mounted with the plugin. Agent
  * Plugins has two kinds of component, skills and MCP servers, so a plugin's `agents/*.md` are

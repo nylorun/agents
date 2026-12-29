@@ -106,6 +106,8 @@ warning, and the rest of the plugin loads:
 | `plugin.mcp-header-literal` | A header holding `${…}`. It is sent as written, placeholder and all.                                                                 |
 
 A skill that does not conform to Agent Skills is skipped with a warning too.
+In an agent folder, a frontmatter key Agent Skills does not have, which another
+host may read, is a warning and the skill loads.
 `.plugin()` emits each warning as a `NylorunPluginWarning` process warning;
 `loadPlugin(directory)` returns the loaded package with its `diagnostics`,
 which are never part of the manifest.

@@ -1221,6 +1221,10 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
           { key: true, ...movedSecrets(entryPath, folder, data.secrets) },
         );
         valid = false;
+      } else if (!SKILL_KEYS.includes(key) && scope?.role === "plugin") {
+        // Other hosts read keys of their own from a skill (which skills follow it, when to pick it).
+        // A plugin is used as published, so its author's keys are not this agent's mistake.
+        warn("unknown_key", `Agent Skills has no key '${key}': it is ignored`, entryPath, [key], { key: true });
       } else if (!SKILL_KEYS.includes(key)) {
         error("unknown_key", unknownKeyMessage(key, SKILL_KEYS), entryPath, [key], { key: true, rename: SKILL_KEYS });
         valid = false;
