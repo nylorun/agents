@@ -49,6 +49,40 @@ function folder(root: string, prefix: string): Record<string, Uint8Array> {
   return out;
 }
 
+describe("a plugin's skill with frontmatter keys of another host", () => {
+  const FRONT = "name: deploy\ndescription: Deploys the app.\n";
+  const at = (path: string, front: string) =>
+    compile({
+      "AGENT.md": ROOT(4),
+      ...RUNTIME,
+      "plugins/host/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "host" }),
+      [path]: md(front, "Deploy it.\n"),
+    });
+  const skills = (manifest: unknown) => Object.keys((manifest as { harness: { skills?: Record<string, unknown> } }).harness.skills ?? {});
+
+  it("loads, with a warning for each key, which is ignored", () => {
+    const result = at("plugins/host/skills/deploy/SKILL.md", `${FRONT}retrieval:\n  aliases: [ship]\nchainTo: [verify]\n`);
+    expect(errors(result.diagnostics)).toEqual([]);
+    expect(skills(result.manifest)).toEqual(["deploy"]);
+    expect(result.diagnostics.filter((item) => item.code === "unknown_key")).toEqual([
+      expect.objectContaining({ severity: "warning", file: "plugins/host/skills/deploy/SKILL.md", line: 4, message: expect.stringContaining("'retrieval'") }),
+      expect.objectContaining({ severity: "warning", file: "plugins/host/skills/deploy/SKILL.md", line: 6, message: expect.stringContaining("'chainTo'") }),
+    ]);
+    expect(result.diagnostics.map((item) => item.code)).not.toContain("plugin_skill_skipped");
+  });
+
+  it("is still skipped without a description", () => {
+    const result = at("plugins/host/skills/deploy/SKILL.md", "name: deploy\nchainTo: [verify]\n");
+    expect(errors(result.diagnostics)).toEqual([]);
+    expect(result.diagnostics.map((item) => item.code)).toContain("plugin_skill_skipped");
+  });
+
+  it("is an error in the agent's own skills, where a key may be misspelt", () => {
+    const result = at("skills/deploy/SKILL.md", `${FRONT}retrieval: x\n`);
+    expect(errors(result.diagnostics)).toEqual([expect.objectContaining({ code: "unknown_key", file: "skills/deploy/SKILL.md" })]);
+  });
+});
+
 describe("a plugin's files", () => {
   it("are carried whole, by hash, when the plugin holds files beyond its parts, and none otherwise", () => {
     const result = compile({
