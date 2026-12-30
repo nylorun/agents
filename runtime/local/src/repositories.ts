@@ -37,19 +37,14 @@ export function repositoryHosts(repos: readonly GitRepository[]): string[] {
   return [...new Set(repos.map((repo) => repositoryHost(repo.url)))];
 }
 
-export function mergeRepositories(agentRepos: readonly GitRepository[] = [], sessionRepos: readonly GitRepository[] = []): (GitRepository & { source: "agent" | "session" })[] {
+export function normalizeRepositories(sessionRepos: readonly GitRepository[] = []): GitRepository[] {
   const seen = new Set<string>();
-  const out: (GitRepository & { source: "agent" | "session" })[] = [];
-  for (const repo of agentRepos) {
-    const clean = normalizedRepository(repo);
-    seen.add(clean.path!);
-    out.push({ ...clean, source: "agent" });
-  }
+  const out: GitRepository[] = [];
   for (const repo of sessionRepos) {
     const clean = normalizedRepository(repo);
     if (seen.has(clean.path!)) continue;
     seen.add(clean.path!);
-    out.push({ ...clean, source: "session" });
+    out.push(clean);
   }
   return out;
 }

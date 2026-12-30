@@ -84,19 +84,6 @@ export const AgentEnvironmentSchema = z.strictObject({
     .optional()
     .meta({ description: "What the computer may reach; no site when left out" }),
   setup: z.string().min(1).optional().meta({ description: "A shell script run once on a new computer, in /workspace, before the agent's first command" }),
-  repositories: z
-    .array(GitRepositorySchema)
-    .max(MAX_REPOSITORIES)
-    .superRefine((repositories, ctx) => {
-      const seen = new Set<string>();
-      for (const [index, repo] of repositories.entries()) {
-        const clean = (repo.path ?? `/workspace/${repo.url.replace(/\/+$/, "").split("/").at(-1)?.replace(/\.git$/, "") ?? "repository"}`).replace(/\/+$/, "");
-        if (seen.has(clean)) ctx.addIssue({ code: "custom", path: [index, "path"], message: `${clean} is already used by another repository` });
-        seen.add(clean);
-      }
-    })
-    .optional()
-    .meta({ description: "Git repositories cloned into /workspace once when a session's computer starts" }),
   env: fields.env.meta({ description: "Plain variables every command gets; never a secret" }),
   credentials: z
     .array(
