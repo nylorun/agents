@@ -3,14 +3,17 @@
  * image its environment.json names, with only the sites the file lists. The machine keeps its disk
  * between turns; `/workspace` is a folder of this computer.
  */
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, constants, mkdirSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import type { Sandbox } from "microsandbox";
 import type { AgentEnvironment, GitRepository } from "@nylorun/core/folder";
 import type { HarnessFiles, HarnessRun } from "@nylorun/harness/api";
 import type { ExecRequest, ExecResult, SandboxHandle } from "../../shared/src/sandbox/types.js";
+import { MACHINES_VERSION } from "./machines-version.js";
 import { cloneCommand, mergeRepositories, repositoryHosts } from "./repositories.js";
 import { LocalError, type Keys, type Settings } from "./settings.js";
 
@@ -324,6 +327,128 @@ export function filesOf(of: (run: HarnessRun) => Computer, readDefinition: (sha2
       for (const [name, sha256] of Object.entries(files)) await put(computer, posix.join(folder, name), await readDefinition(sha256));
       mounted.add(folder);
       return { kind: "mounted" };
+    },
+  };
+}
+
+export interface ComputerImageInfo {
+  readonly reference: string;
+  readonly sizeBytes: number | null;
+}
+
+export interface ImagePrefetchStatus {
+  readonly image: string;
+  readonly status: "downloading" | "ready" | "failed";
+  readonly error?: string;
+}
+
+export interface ComputerImages {
+  list(): Promise<{ images: ComputerImageInfo[]; prefetches: ImagePrefetchStatus[] }>;
+  prefetch(image: string): Promise<{ image: string; status: "downloading" | "ready"; cached: boolean }>;
+  clear(): Promise<{ removed: number }>;
+}
+
+const IMAGE_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/;
+
+function checkImageReference(image: string): string {
+  const trimmed = image.trim();
+  if (!trimmed || !IMAGE_REF_PATTERN.test(trimmed)) {
+    throw new LocalError(400, `Invalid image reference: ${image}`);
+  }
+  return trimmed;
+}
+
+function locateMsbCli(home: string): string {
+  try {
+    const entry = createRequire(import.meta.url).resolve("microsandbox");
+    const candidate = join(dirname(entry), "..", "bin", "microsandbox.cjs");
+    if (existsSync(candidate)) return candidate;
+  } catch {
+    // Fall back to the CLI-installed copy under `home`.
+  }
+  const installed = join(home, "lib", `microsandbox-${MACHINES_VERSION}`, "node_modules", "microsandbox", "bin", "microsandbox.cjs");
+  if (existsSync(installed)) return installed;
+  throw new Error("Could not locate the microsandbox CLI binary to pull the image.");
+}
+
+async function defaultPullImage(load: () => Promise<Machines>, home: string, image: string): Promise<void> {
+  await load();
+  const cli = locateMsbCli(home);
+  await new Promise<void>((resolve, reject) => {
+    let stderr = "";
+    const child = spawn(process.execPath, [cli, "pull", "-q", image], {
+      env: process.env,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      if (stderr.length < 2048) stderr += chunk.slice(0, 2048 - stderr.length);
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(stderr.trim() || `Image pull exited with code ${code ?? "unknown"}`));
+    });
+  });
+}
+
+export function openComputerImages(
+  load: () => Promise<Machines>,
+  home: string,
+  options: { problemOf?: () => string | undefined; pull?: (image: string) => Promise<void> } = {},
+): ComputerImages {
+  const problemOf = options.problemOf ?? machineProblem;
+  const pull = options.pull ?? ((image: string) => defaultPullImage(load, home, image));
+  const statuses = new Map<string, ImagePrefetchStatus>();
+
+  return {
+    async list() {
+      if (problemOf()) return { images: [], prefetches: [] };
+      const { Image } = await load();
+      const found = await Image.list();
+      return {
+        images: found.map((item) => ({ reference: item.reference, sizeBytes: item.sizeBytes ?? null })),
+        prefetches: [...statuses.values()],
+      };
+    },
+    async prefetch(rawImage: string) {
+      const image = checkImageReference(rawImage);
+      const problem = problemOf();
+      if (problem) throw new LocalError(400, problem);
+      const { Image } = await load();
+      const found = await Image.list();
+      if (found.some((item) => item.reference === image)) {
+        statuses.delete(image);
+        return { image, status: "ready", cached: true };
+      }
+      if (statuses.get(image)?.status === "downloading") {
+        return { image, status: "downloading", cached: false };
+      }
+      statuses.set(image, { image, status: "downloading" });
+      void pull(image).then(
+        () => statuses.set(image, { image, status: "ready" }),
+        (error: unknown) => statuses.set(image, { image, status: "failed", error: error instanceof Error ? error.message : String(error) }),
+      );
+      return { image, status: "downloading", cached: false };
+    },
+    async clear() {
+      if (problemOf()) return { removed: 0 };
+      const { Image } = await load();
+      const found = await Image.list();
+      let removed = 0;
+      for (const item of found) {
+        try {
+          await Image.remove(item.reference, { force: false });
+          removed += 1;
+        } catch {
+          // Skip images currently held by a running session.
+        }
+      }
+      await Image.prune().catch(() => undefined);
+      for (const [key, entry] of statuses) {
+        if (entry.status === "ready") statuses.delete(key);
+      }
+      return { removed };
     },
   };
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { agentFolders, loadAgent } from "../src/agent.js";
-import { machineProblem, networkOf, openComputer } from "../src/computer.js";
+import { machineProblem, networkOf, openComputer, openComputerImages } from "../src/computer.js";
 import type { Files } from "../src/files.js";
-import { answerOf } from "../src/http.js";
+import { answerOf, api } from "../src/http.js";
 import { SessionLog } from "../src/log.js";
 import { fillHeaders } from "../src/mcp.js";
 import { modelOf } from "../src/model.js";
@@ -164,5 +164,113 @@ describe("a session's record", () => {
     const log = new SessionLog("s", { append: async () => undefined } as never, {} as Files);
     await log.append(candidate({ type: "json", value: { verdict: "pass" } }) as never);
     expect(answerOf(log)).toBe('{"verdict":"pass"}');
+  });
+});
+
+describe("computer images", () => {
+  const key = "test-local-key-0123456789";
+  const auth = { authorization: `Bearer ${key}`, "content-type": "application/json" };
+
+  function fakeMachines(initial: Array<{ reference: string; sizeBytes: number | null }> = []) {
+    const cached = [...initial];
+    let pruned = 0;
+    const load = async () => ({
+      Image: {
+        list: async () => cached.map((item) => ({ ...item })),
+        remove: async (ref: string) => {
+          const idx = cached.findIndex((item) => item.reference === ref);
+          if (idx >= 0) cached.splice(idx, 1);
+        },
+        prune: async () => { pruned += 1; },
+      },
+    }) as never;
+    return { load, cached, get pruned() { return pruned; } };
+  }
+
+  it("lists cached images, deduplicates background prefetches, and clears them", async () => {
+    const fake = fakeMachines([{ reference: "ghcr.io/nylorun/computer-core:1", sizeBytes: 150_000_000 }]);
+    let finishPull: () => void = () => undefined;
+    let pulls = 0;
+    const images = openComputerImages(fake.load, folderOf({}), {
+      problemOf: () => undefined,
+      pull: async (image) => {
+        pulls += 1;
+        await new Promise<void>((resolve) => (finishPull = resolve));
+        fake.cached.push({ reference: image, sizeBytes: 420_000_000 });
+      },
+    });
+    const app = api({ sessions: () => [] } as never, {} as Files, undefined, key, images);
+
+    const listed = await app.request("/v1/computers/images", { headers: auth });
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({
+      images: [{ reference: "ghcr.io/nylorun/computer-core:1", sizeBytes: 150_000_000 }],
+      prefetches: [],
+    });
+
+    const cachedRes = await app.request("/v1/computers/prefetch", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ image: "ghcr.io/nylorun/computer-core:1" }),
+    });
+    expect(cachedRes.status).toBe(200);
+    expect(await cachedRes.json()).toEqual({ image: "ghcr.io/nylorun/computer-core:1", status: "ready", cached: true });
+
+    const firstPull = await app.request("/v1/computers/prefetch", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ image: "ghcr.io/nylorun/computer-browser:1" }),
+    });
+    expect(firstPull.status).toBe(202);
+    expect(await firstPull.json()).toEqual({ image: "ghcr.io/nylorun/computer-browser:1", status: "downloading", cached: false });
+
+    const secondPull = await app.request("/v1/computers/prefetch", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ image: "ghcr.io/nylorun/computer-browser:1" }),
+    });
+    expect(secondPull.status).toBe(202);
+    expect(pulls).toBe(1);
+
+    finishPull();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const afterPull = await (await app.request("/v1/computers/images", { headers: auth })).json();
+    expect(afterPull.images).toHaveLength(2);
+    expect(afterPull.prefetches).toEqual([{ image: "ghcr.io/nylorun/computer-browser:1", status: "ready" }]);
+
+    const cleared = await app.request("/v1/computers/images", { method: "DELETE", headers: auth });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toEqual({ removed: 2 });
+    expect(fake.pruned).toBe(1);
+    expect(fake.cached).toHaveLength(0);
+  });
+
+  it("rejects invalid image references and handles unsupported hosts gracefully", async () => {
+    const fake = fakeMachines();
+    const unsupported = openComputerImages(fake.load, folderOf({}), { problemOf: () => "No virtual machines here" });
+    const app = api({ sessions: () => [] } as never, {} as Files, undefined, key, unsupported);
+
+    const listed = await app.request("/v1/computers/images", { headers: auth });
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({ images: [], prefetches: [] });
+
+    const badRef = await app.request("/v1/computers/prefetch", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ image: "--force bad" }),
+    });
+    expect(badRef.status).toBe(400);
+
+    const blocked = await app.request("/v1/computers/prefetch", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ image: "ghcr.io/nylorun/computer-browser:1" }),
+    });
+    expect(blocked.status).toBe(400);
+    expect((await blocked.json()).error).toMatch(/No virtual machines/);
+
+    const cleared = await app.request("/v1/computers/images", { method: "DELETE", headers: auth });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toEqual({ removed: 0 });
   });
 });

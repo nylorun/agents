@@ -6,7 +6,7 @@ import { text as readAll } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
-import { openComputer, useMachines } from "./computer.js";
+import { openComputer, openComputerImages, useMachines } from "./computer.js";
 import { openFiles } from "./files.js";
 import { answerOf, api, listen, newKey } from "./http.js";
 import { lentComputer } from "./lent.js";
@@ -149,9 +149,11 @@ async function open({ data, envFiles, approvals, computer, say }: OpenOptions) {
         if (!computer) await (await machines()).Sandbox.remove(machineOf(id)).catch(() => undefined);
       },
     });
+    const images = openComputerImages(machines, home);
     return {
       runtime,
       files,
+      images,
       /** The log program ended by itself: nothing more can be saved. */
       lost: log.ended,
       async close() {
@@ -277,7 +279,7 @@ async function serveProject(args: string[]): Promise<number> {
     approvals: "ask",
     say: (line) => console.error(line),
   });
-  const server = await listen(api(opened.runtime, opened.files, project, key), portOf(values.port ?? "0"));
+  const server = await listen(api(opened.runtime, opened.files, project, key, opened.images), portOf(values.port ?? "0"));
   process.stdout.write(`${JSON.stringify({ ready: true, port: server.port, ...(process.env.NYLORUN_SERVE_KEY ? {} : { key }) })}\n`);
   const code = await new Promise<number>((done) => {
     process.once("SIGINT", () => done(0)).once("SIGTERM", () => done(0));
