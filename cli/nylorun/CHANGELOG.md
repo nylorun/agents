@@ -1,5 +1,15 @@
 # nylorun
 
+## 0.47.0-beta
+
+### Minor Changes
+
+- 121850f: Add local Runtime endpoints (`GET /v1/computers/images`, `POST /v1/computers/prefetch`, and `DELETE /v1/computers/images`) to list, prefetch, and clear cached computer images.
+
+### Patch Changes
+
+- 19192a5: `nylorun run` and `nylorun serve` check that this computer can start virtual machines before they download anything for one, and say what to change when it can't, such as a Linux user outside the `kvm` group.
+
 ## 0.46.0-beta
 
 ### Minor Changes
