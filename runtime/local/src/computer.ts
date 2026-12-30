@@ -11,7 +11,7 @@ import type { Sandbox } from "microsandbox";
 import type { AgentEnvironment, GitRepository } from "@nylorun/core/folder";
 import type { HarnessFiles, HarnessRun } from "@nylorun/harness/api";
 import type { ExecRequest, ExecResult, SandboxHandle } from "../../shared/src/sandbox/types.js";
-import { cloneCommand, mergeRepositories, repositoryHosts } from "./repositories.js";
+import { cloneCommand, normalizeRepositories, repositoryHosts } from "./repositories.js";
 import { LocalError, type Keys, type Settings } from "./settings.js";
 
 export const WORKSPACE = "/workspace";
@@ -30,9 +30,9 @@ export interface ComputerOptions {
   readonly environment: AgentEnvironment;
   /** The agent's name, used as the commit author for cloned repositories. */
   readonly agent?: string;
-  /** The session id, added as a `Nylorun-Session` trailer on session repositories. */
+  /** The session id, added as a `Nylorun-Session` trailer on cloned repositories. */
   readonly session?: string;
-  /** Repositories attached when the session was created (merged after `environment.repositories`). */
+  /** Repositories attached when the session was created. */
   readonly repositories?: readonly GitRepository[];
   /** The folder of this computer that is `/workspace`. */
   readonly folder: string;
@@ -113,7 +113,7 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
   const image = environment.image ?? settings.defaultImage;
   const missing = (environment.credentials ?? []).filter(({ name }) => !keys[name]).map(({ name }) => name);
   if (missing.length > 0) throw new ComputerError(`No key for ${missing.join(", ")}, which environment.json names: set ${missing.length > 1 ? "them" : "it"} in .env`);
-  const repositories = mergeRepositories(environment.repositories, options.repositories);
+  const repositories = normalizeRepositories(options.repositories);
   const repoHosts = repositoryHosts(repositories);
   if (repositories.length > 0 && (environment.network?.access ?? "off") === "off") {
     throw new ComputerError("Repositories need network access (open or limited).");
@@ -168,7 +168,7 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
 /** A session's computer: its machine starts at the first call that needs it, and stops when idle. */
 export function openComputer(load: () => Promise<Machines>, options: ComputerOptions, problemOf: () => string | undefined = machineProblem): Computer & { idle(): void } {
   const { environment, settings, ports, report } = options;
-  const repositories = mergeRepositories(environment.repositories, options.repositories);
+  const repositories = normalizeRepositories(options.repositories);
   let machine: Promise<Sandbox> | undefined;
   let known = options.known;
   let timer: NodeJS.Timeout | undefined;
@@ -191,12 +191,12 @@ export function openComputer(load: () => Promise<Machines>, options: ComputerOpt
     }
     if ((repositories.length > 0 || environment.setup) && (await sandbox.exec("test", ["-e", READY])).code !== 0) {
       if (repositories.length > 0) {
-        const cloned: { url: string; ref: string | null; path: string; source: "agent" | "session" }[] = [];
+        const cloned: { url: string; ref: string | null; path: string }[] = [];
         for (const repo of repositories) {
-          const command = cloneCommand(repo, { agent: options.agent ?? "agent", ...(repo.source === "session" && options.session ? { session: options.session } : {}) });
+          const command = cloneCommand(repo, { agent: options.agent ?? "agent", ...(options.session ? { session: options.session } : {}) });
           const res = await sandbox.execWith("bash", (x) => x.args(["-c", command]).cwd(WORKSPACE).timeoutMilliseconds(settings.setupTimeoutMs));
           if (res.code !== 0) throw new ComputerError(`Cloning ${repo.url} failed (${res.code}): ${(res.stderr() || res.stdout()).slice(-2000)}`);
-          cloned.push({ url: repo.url, ref: repo.ref ?? null, path: repo.path!, source: repo.source });
+          cloned.push({ url: repo.url, ref: repo.ref ?? null, path: repo.path! });
         }
         report({ type: "computer.repositories", repositories: cloned });
       }

@@ -6,7 +6,7 @@ import { answerOf } from "../src/http.js";
 import { SessionLog } from "../src/log.js";
 import { fillHeaders } from "../src/mcp.js";
 import { modelOf } from "../src/model.js";
-import { cloneCommand, mergeRepositories, repositoryHosts } from "../src/repositories.js";
+import { cloneCommand, normalizeRepositories, repositoryHosts } from "../src/repositories.js";
 import { readSettings } from "../src/settings.js";
 import { folderOf } from "./fixtures.js";
 
@@ -22,9 +22,8 @@ describe("an agent folder", () => {
   it("names each problem by file", async () => {
     await expect(loadAgent(folderOf({ "AGENT.md": AGENT, "environment.json": '{"imagee":"x"}' }))).rejects.toThrow(/environment\.json.*imagee/s);
   });
-  it("parses valid repositories in environment.json", async () => {
-    const agent = await loadAgent(folderOf({ "AGENT.md": AGENT, "environment.json": JSON.stringify({ network: { access: "limited", allowedHosts: ["api.github.com"] }, repositories: [{ type: "git_repository", url: "https://github.com/acme/app", ref: "main" }] }) }));
-    expect(agent.environment.repositories).toEqual([{ type: "git_repository", url: "https://github.com/acme/app", ref: "main" }]);
+  it("rejects repositories in environment.json", async () => {
+    await expect(loadAgent(folderOf({ "AGENT.md": AGENT, "environment.json": JSON.stringify({ network: { access: "limited", allowedHosts: ["api.github.com"] }, repositories: [{ type: "git_repository", url: "https://github.com/acme/app", ref: "main" }] }) }))).rejects.toThrow(/environment\.json.*repositories/s);
   });
   it("is found as the project, in agents/ or right in it", () => {
     expect([...agentFolders(folderOf({ "agents/a/AGENT.md": AGENT, "b/AGENT.md": AGENT })).keys()]).toEqual(["a"]);
@@ -92,17 +91,21 @@ describe("the computer's network", () => {
 });
 
 describe("repositories", () => {
-  it("merges agent and session repositories and builds blobless clone commands", () => {
-    const merged = mergeRepositories(
-      [{ type: "git_repository", url: "https://github.com/acme/app" }],
-      [
-        { type: "git_repository", url: "https://github.com/acme/app", ref: "dev" },
-        { type: "git_repository", url: "https://github.com/acme/lib.git", ref: "0123456789abcdef0123456789abcdef01234567" },
-      ],
-    );
-    expect(merged).toHaveLength(2);
-    expect(repositoryHosts(merged)).toEqual(["github.com"]);
-    const cmd = cloneCommand(merged[1]!, { agent: "qa", session: "s-1" });
+  it("normalizes session repositories and builds blobless clone commands", () => {
+    const normalized = normalizeRepositories([
+      { type: "git_repository", url: "https://github.com/acme/app" },
+      { type: "git_repository", url: "https://github.com/acme/app", ref: "dev" },
+      { type: "git_repository", url: "https://github.com/acme/lib.git", ref: "0123456789abcdef0123456789abcdef01234567" },
+    ]);
+    expect(normalized).toHaveLength(2);
+    expect(normalized[0]).toEqual({
+      type: "git_repository",
+      url: "https://github.com/acme/app",
+      ref: null,
+      path: "/workspace/app",
+    });
+    expect(repositoryHosts(normalized)).toEqual(["github.com"]);
+    const cmd = cloneCommand(normalized[1]!, { agent: "qa", session: "s-1" });
     expect(cmd).toContain("clone --filter=blob:none --no-checkout");
     expect(cmd).toContain("checkout --detach '0123456789abcdef0123456789abcdef01234567'");
     expect(cmd).toContain("Nylorun-Session: s-1");

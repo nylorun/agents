@@ -343,7 +343,7 @@ export function compileAgentPlugin(
         for (const issue of parsed.error.issues) {
           if (issue.code === "unrecognized_keys")
             for (const key of issue.keys) {
-              const known = issue.path[0] === "network" ? ["access", "allowedHosts"] : issue.path[0] === "resources" ? ["cpus", "memory", "disk"] : issue.path[0] === "credentials" ? ["name", "hosts", "description"] : issue.path[0] === "repositories" ? ["type", "url", "ref", "path"] : Object.keys(AgentEnvironmentSchema.shape);
+              const known = issue.path[0] === "network" ? ["access", "allowedHosts"] : issue.path[0] === "resources" ? ["cpus", "memory", "disk"] : issue.path[0] === "credentials" ? ["name", "hosts", "description"] : Object.keys(AgentEnvironmentSchema.shape);
               const close = suggestion(key, known);
               error("unknown_key", `Unknown key '${key}'. Known keys: ${known.join(", ")}.${close ? ` Did you mean '${close}'?` : ""}`, ENVIRONMENT_FILE, [...issue.path, key], true);
             }

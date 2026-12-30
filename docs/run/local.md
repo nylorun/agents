@@ -98,7 +98,7 @@ Every request carries the key as `Authorization: Bearer <key>`. Set `NYLORUN_SER
 | `GET /v1/sessions/{id}/files/{file}` | A file the agent shared, by its `artifactId` |
 | `DELETE /v1/sessions/{id}` | Deletes the session, its computer and its own workspace |
 
-`environment.json` and `POST /v1/sessions` both accept optional `repositories` (up to 10
+`POST /v1/sessions` accepts optional `repositories` (up to 10
 `{ type: "git_repository", url, ref?, path? }` entries). When network access is `limited`,
 repository hosts are allowed automatically, and `GITHUB_TOKEN` is forwarded to `github.com` when
 present.

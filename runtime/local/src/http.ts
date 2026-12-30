@@ -9,7 +9,7 @@ import { GitRepositorySchema, MAX_REPOSITORIES } from "@nylorun/core/folder";
 import { agentFolders, loadAgent } from "./agent.js";
 import type { Files } from "./files.js";
 import type { SessionLog } from "./log.js";
-import { mergeRepositories } from "./repositories.js";
+import { normalizeRepositories } from "./repositories.js";
 import type { Runtime } from "./runtime.js";
 import { LocalError } from "./settings.js";
 
@@ -35,10 +35,9 @@ export function answerOf(log: SessionLog): string | undefined {
 }
 
 export function sessionView(runtime: Runtime, log: SessionLog) {
-  const { agent, folder, version, title, model, workspace, createdAt, asks, last, inbox, ports, environment, repositories } = log.state;
+  const { agent, folder, version, title, model, workspace, createdAt, asks, last, inbox, ports, repositories } = log.state;
   const status = asks.length > 0 ? "waiting" : runtime.running(log) ? "running" : last?.status === "failed" ? "failed" : "idle";
-  const merged = mergeRepositories(environment.repositories, repositories);
-  return { id: log.id, agent, folder, version, title, model, workspace, ports, repositories: merged, createdAt, status, asks, queued: inbox.length, ...(last ? { last } : {}), answer: answerOf(log) };
+  return { id: log.id, agent, folder, version, title, model, workspace, ports, repositories: normalizeRepositories(repositories), createdAt, status, asks, queued: inbox.length, ...(last ? { last } : {}), answer: answerOf(log) };
 }
 
 export function api(runtime: Runtime, files: Files, project: string | undefined, key: string): Hono {
