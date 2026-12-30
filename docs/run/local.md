@@ -97,6 +97,9 @@ Every request carries the key as `Authorization: Bearer <key>`. Set `NYLORUN_SER
 | `POST /v1/sessions/{id}/cancel` | Stops the turn |
 | `GET /v1/sessions/{id}/files/{file}` | A file the agent shared, by its `artifactId` |
 | `DELETE /v1/sessions/{id}` | Deletes the session, its computer and its own workspace |
+| `GET /v1/computers/images` | Cached computer images (`images`) and background prefetch states (`prefetches`) |
+| `POST /v1/computers/prefetch` | Downloads `{ image }` into the local cache if missing (`200` when cached, `202` when downloading) |
+| `DELETE /v1/computers/images` | Removes cached computer images that are not in use and prunes unused layers |
 
 `environment.json` and `POST /v1/sessions` both accept optional `repositories` (up to 10
 `{ type: "git_repository", url, ref?, path? }` entries). When network access is `limited`,

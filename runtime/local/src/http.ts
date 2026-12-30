@@ -7,6 +7,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { GitRepositorySchema, MAX_REPOSITORIES } from "@nylorun/core/folder";
 import { agentFolders, loadAgent } from "./agent.js";
+import type { ComputerImages } from "./computer.js";
 import type { Files } from "./files.js";
 import type { SessionLog } from "./log.js";
 import { mergeRepositories } from "./repositories.js";
@@ -26,6 +27,7 @@ const Create = z.strictObject({
 });
 const Message = z.strictObject({ message: text });
 const Answer = z.strictObject({ id: text, approved: z.boolean(), always: z.boolean().optional() });
+const Prefetch = z.strictObject({ image: text });
 
 /** The last answer the agent gave: its text, or as JSON what its output schema asks for. */
 export function answerOf(log: SessionLog): string | undefined {
@@ -41,7 +43,7 @@ export function sessionView(runtime: Runtime, log: SessionLog) {
   return { id: log.id, agent, folder, version, title, model, workspace, ports, repositories: merged, createdAt, status, asks, queued: inbox.length, ...(last ? { last } : {}), answer: answerOf(log) };
 }
 
-export function api(runtime: Runtime, files: Files, project: string | undefined, key: string): Hono {
+export function api(runtime: Runtime, files: Files, project: string | undefined, key: string, images?: ComputerImages): Hono {
   const app = new Hono();
   app.onError((error, c) => {
     if (error instanceof LocalError) return c.json({ error: error.message }, error.status);
@@ -73,6 +75,18 @@ export function api(runtime: Runtime, files: Files, project: string | undefined,
     const one = c.req.query("folder");
     return c.json({ agents: await Promise.all((one ? [one] : [...folders().values()]).map(described)) });
   });
+  app.get("/v1/computers/images", async (c) =>
+    c.json(images ? await images.list() : { images: [], prefetches: [] }),
+  );
+  app.post("/v1/computers/prefetch", async (c) => {
+    if (!images) throw new LocalError(400, "Image prefetch is not configured");
+    const { image } = Prefetch.parse(await c.req.json());
+    const result = await images.prefetch(image);
+    return c.json(result, result.cached ? 200 : 202);
+  });
+  app.delete("/v1/computers/images", async (c) =>
+    c.json(images ? await images.clear() : { removed: 0 }),
+  );
   app.get("/v1/sessions", (c) =>
     c.json({ sessions: runtime.sessions().map((log) => sessionView(runtime, log)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }),
   );
