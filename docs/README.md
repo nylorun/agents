@@ -3,11 +3,11 @@
 How to write an agent as a folder of files and run it on your own computer, with the packages under
 it. The docs are versioned with the code they describe.
 
-Start with [Run on this computer](./run/local.md).
+Start with [Computers, tasks and runs](./run/tasks.md), or [run an agent folder once](./run/local.md).
 
 | Section | Pages |
 | --- | --- |
-| Run | [Run on this computer](./run/local.md) · [Evaluate with Harbor](../integrations/harbor/README.md) |
+| Run | [Computers, tasks and runs](./run/tasks.md) · [Run an agent folder once](./run/local.md) · [Evaluate with Harbor](../integrations/harbor/README.md) |
 | Write an agent | [Agent folders](./build/agent-manifests.md) · [Instructions](./build/instructions.md) · [Tools](./build/tools.md) · [MCP](./build/mcp.md) · [Skills](./build/skills.md) · [Plugins](./build/plugins.md) · [Subagents](./build/subagents.md) |
 | In TypeScript | [Agent builder](./build/agent.md) · [Agents SDK](./reference/agents-sdk.md) |
 | Reference | [Packages](./reference/packages.md) · [JSON Schemas](./ai-agents.md) · [Harness host contract](../harness/HOST_CONTRACT.md) · [Moving from earlier releases](./upgrading/migration.md) |

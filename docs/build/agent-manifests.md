@@ -33,7 +33,7 @@ or written as [one JSON document](#agent-manifest-json).
 | ----- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Write | `nylorun init <path> [--description <text>] [--example]` | Writes `<path>/AGENT.md`. The agent is named after the path's last segment.                                                      |
 | Check | `nylorun check [<dir>...] [--fix] [--explain] [--json]`  | Compiles each folder and prints every problem by file, line and column. See [Fix](#fix), [Explain](#explain) and [In CI](#in-ci). |
-| Run   | `nylorun run <dir> "<instruction>"`                      | Runs the agent on this computer. See [Run on this computer](../run/local.md).                                                    |
+| Run   | `nylorun run <dir> "<instruction>"`                      | Runs the agent on this computer. See [Run an agent folder once](../run/local.md).                                                |
 
 `--example` also writes `mcp.json` (an MCP server with a
 `Bearer ${ORDERS_MCP_TOKEN}` header) and a `README.md` that explains it. The

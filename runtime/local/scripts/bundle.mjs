@@ -24,5 +24,6 @@ await build({
   // CommonJS dependencies call require(); give the bundle one.
   banner: { js: "import { createRequire as __nylorunRequire } from 'node:module'; const require = __nylorunRequire(import.meta.url);" },
   external: ["microsandbox", "*.node", "@mongodb-js/zstd", "node-liblzma"],
+  define: { "process.env.NYLORUN_VERSION": JSON.stringify(JSON.parse(readFileSync(resolve(root, "../../cli/nylorun/package.json"), "utf8")).version) },
   logLevel: "warning",
 });

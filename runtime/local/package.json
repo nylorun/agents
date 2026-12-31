@@ -18,12 +18,16 @@
     "@nylorun/core": "file:../../core",
     "@nylorun/harness": "file:../../harness",
     "@s2-dev/streamstore": "0.33.1",
+    "fflate": "^0.8.2",
     "hono": "^4.13.18",
+    "ws": "^8.23.2",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.9.0",
     "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.1",
     "esbuild": "^0.28.2",
     "microsandbox": "0.8.7",
     "typescript": "npm:@typescript/typescript6@^6.0.2",

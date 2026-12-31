@@ -1,21 +1,18 @@
 /**
- * An agent's computer on this machine: one small virtual machine per session, started from the
- * image its environment.json names, with only the sites the file lists. The machine keeps its disk
- * between turns; `/workspace` is a folder of this computer.
+ * One small virtual machine on this computer, started from the image its environment names, with
+ * only the sites it lists. The machine keeps its disk when it stops. A run's `/workspace` is a
+ * folder of this computer; a person's own computer keeps it on its disk.
  */
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
-import { createRequire } from "node:module";
+import { accessSync, constants, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
-import type { Sandbox } from "microsandbox";
+import type { ExecEvent, ExecHandle, Sandbox } from "microsandbox";
 import type { AgentEnvironment, GitRepository } from "@nylorun/core/folder";
 import type { HarnessFiles, HarnessRun } from "@nylorun/harness/api";
 import type { ExecRequest, ExecResult, SandboxHandle } from "../../shared/src/sandbox/types.js";
-import { MACHINES_VERSION } from "./machines-version.js";
 import { cloneCommand, mergeRepositories, repositoryHosts } from "./repositories.js";
-import { LocalError, type Keys, type Settings } from "./settings.js";
+import { LocalError, hostsOf, type Keys, type Settings } from "./settings.js";
 
 export const WORKSPACE = "/workspace";
 /** This computer, as its virtual machines name it. */
@@ -37,8 +34,8 @@ export interface ComputerOptions {
   readonly session?: string;
   /** Repositories attached when the session was created (merged after `environment.repositories`). */
   readonly repositories?: readonly GitRepository[];
-  /** The folder of this computer that is `/workspace`. */
-  readonly folder: string;
+  /** The folder of this computer that is `/workspace`. Without one it is on the machine's own disk. */
+  readonly folder?: string;
   /** The ports of this computer the agent may open, as its own localhost. */
   readonly ports: readonly number[];
   /** Whether the session had this machine before. */
@@ -46,7 +43,32 @@ export interface ComputerOptions {
   readonly keys: Keys;
   readonly settings: Settings;
   readonly report: (event: { type: string; [field: string]: unknown }) => void;
+  /** Asks for a place among the machines that may run at once. */
+  readonly place?: () => Place;
+  /** Hears that the machine is off. */
+  readonly stopped?: () => void;
+  /** How long nothing may use it before it stops; `settings.idleStopMs` when left out. */
+  readonly idleMs?: number;
 }
+
+export interface Place {
+  /** Resolves when it is this machine's turn. */
+  readonly ready: Promise<void>;
+  /** Gives the place back, or leaves the queue: then `ready` rejects. */
+  leave(): void;
+}
+
+/** A computer of this machine: what the harness uses, and what the command and the terminal do. */
+export type Machine = Computer & {
+  /** Starts it, and answers whether it had stopped since it was last used. */
+  start(): Promise<{ restarted: boolean }>;
+  /** Runs a command as it goes, with input, and with a screen when it has a size. */
+  spawn(command: readonly string[], options: { cwd?: string; screen?: { rows: number; cols: number } }): Promise<ExecHandle>;
+  /** Keeps it on while a turn needs it, also between two commands. */
+  hold(): void;
+  /** Nothing needs it now: it stops after a while, or at once with 0. */
+  idle(ms?: number): void;
+};
 
 const megabytes = (size: string): number => {
   const [, amount, unit] = /^(\d+(?:\.\d+)?)(Ki|Mi|Gi|Ti|K|M|G|T)?B?$/i.exec(size) ?? [];
@@ -99,12 +121,29 @@ export function machineProblem(
   }
 }
 
-type Machines = typeof import("microsandbox");
+export type Machines = typeof import("microsandbox");
 let machines: Promise<Machines> | undefined;
 /** `load` answers the microsandbox package: bundled with the app, installed once by the CLI. */
 export function useMachines(home: string, load: () => Promise<Machines>): () => Promise<Machines> {
   process.env.MSB_HOME ??= machineHome(home);
   return () => (machines ??= load().catch((error) => ((machines = undefined), Promise.reject(error))));
+}
+
+type Progress = AsyncIterable<{ kind: string; layerIndex?: number; downloadedBytes?: number; totalDownloadBytes?: number | null }>;
+/** Says how much of an image has come down, as it does. */
+export async function downloading(steps: Progress, say: (downloaded: number, total: number) => void): Promise<void> {
+  const layers = new Map<number, number>();
+  let total = 0;
+  try {
+    for await (const step of steps) {
+      if (step.kind === "resolved") total = step.totalDownloadBytes ?? 0;
+      if (step.kind !== "layerDownloadProgress" && step.kind !== "layerDownloadComplete") continue;
+      layers.set(step.layerIndex!, step.downloadedBytes!);
+      if (total > 0) say([...layers.values()].reduce((sum, bytes) => sum + bytes, 0), total);
+    }
+  } catch {
+    // Whoever waits for the machine hears why it failed.
+  }
 }
 
 /** Answers on the machine's localhost for each port of this computer the session may open. */
@@ -121,9 +160,11 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
   if (repositories.length > 0 && (environment.network?.access ?? "off") === "off") {
     throw new ComputerError("Repositories need network access (open or limited).");
   }
-  mkdirSync(options.folder, { recursive: true });
+  if (options.folder) mkdirSync(options.folder, { recursive: true });
 
-  const policy = networkOf(environment.network, ports, repoHosts);
+  const credentials = (environment.credentials ?? []).map(({ name, hosts }) => ({ name, hosts: hostsOf(settings, name, hosts) }));
+  // A limited network lets each secret reach its own sites.
+  const policy = networkOf(environment.network, ports, [...repoHosts, ...credentials.flatMap(({ hosts }) => hosts)]);
   // HTTPS hides the site's name, so a list of sites needs the machine's network to open the connection itself.
   const listed = environment.network?.access === "limited";
   if (policy.rules.length > 0) policy.rules.unshift(Rule.allowDns() as never);
@@ -132,16 +173,17 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
     .image(image)
     .cpus(Math.max(1, Math.ceil(Number(cpus ?? settings.cpus))))
     .memory(megabytes(String(memory ?? settings.memory)))
-    .volume(WORKSPACE, (volume) => volume.bind(options.folder))
     .workdir(WORKSPACE)
     .envs({ HOME: WORKSPACE, ...environment.env })
     .entrypoint([])
     .quietLogs()
     .network((network) => network.policy(policy as never));
+  const { folder } = options;
+  if (folder) builder = builder.volume(WORKSPACE, (volume) => volume.bind(folder));
   if (disk) builder = builder.rootDisk(megabytes(String(disk)));
   if (listed) builder = builder.interceptTls();
-  const declared = new Set((environment.credentials ?? []).map(({ name }) => name));
-  for (const { name, hosts } of environment.credentials ?? [])
+  const declared = new Set(credentials.map(({ name }) => name));
+  for (const { name, hosts } of credentials)
     builder = builder.secret((secret) => hosts.reduce((all, host) => all.allow(host), secret.env(name).value(keys[name]!)));
   if (new Set(repoHosts).has("github.com") && keys.GITHUB_TOKEN && !declared.has("GITHUB_TOKEN"))
     builder = builder.secret((secret) => secret.env("GITHUB_TOKEN").value(keys.GITHUB_TOKEN!).allow("github.com"));
@@ -149,32 +191,32 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
   if (options.known) return builder.connectOrCreate();
   report({ type: "computer.preparing", image });
   const creation = await builder.replace().createWithProgress();
-  const layers = new Map<number, number>();
-  let total = 0;
   let shown = 0;
-  void (async () => {
-    for await (const step of creation) {
-      if (step.kind === "resolved") total = step.totalDownloadBytes ?? 0;
-      if (step.kind !== "layerDownloadProgress" && step.kind !== "layerDownloadComplete") continue;
-      layers.set(step.layerIndex, step.downloadedBytes);
-      const downloaded = [...layers.values()].reduce((sum, bytes) => sum + bytes, 0);
-      const tenths = total > 0 ? Math.floor((downloaded / total) * 10) : 0;
-      if (tenths > shown) report({ type: "computer.downloading", downloadedBytes: downloaded, totalBytes: total });
-      shown = Math.max(shown, tenths);
-    }
-  })().catch(() => undefined);
+  void downloading(creation, (downloaded, total) => {
+    const tenths = Math.floor((downloaded / total) * 10);
+    if (tenths > shown) report({ type: "computer.downloading", downloadedBytes: downloaded, totalBytes: total });
+    shown = Math.max(shown, tenths);
+  });
   const late = AbortSignal.timeout(settings.startTimeoutMs);
   late.addEventListener("abort", () => creation.cancel(), { once: true });
   return creation.awaitSandbox();
 }
 
-/** A session's computer: its machine starts at the first call that needs it, and stops when idle. */
-export function openComputer(load: () => Promise<Machines>, options: ComputerOptions, problemOf: () => string | undefined = machineProblem): Computer & { idle(): void } {
+/** The machine starts at the first call that needs it, and stops when nothing uses it. */
+export function openComputer(load: () => Promise<Machines>, options: ComputerOptions, problemOf: () => string | undefined = machineProblem): Machine {
   const { environment, settings, ports, report } = options;
   const repositories = mergeRepositories(environment.repositories, options.repositories);
   let machine: Promise<Sandbox> | undefined;
   let known = options.known;
   let timer: NodeJS.Timeout | undefined;
+  /** Commands that run now, and whether a turn holds it between them. */
+  let commands = 0;
+  let held = false;
+  let stopped = options.known;
+  let place: Place | undefined;
+  /** Whether the machine itself is on, and not only asked for. */
+  let up = false;
+  const idleMs = () => options.idleMs ?? settings.idleStopMs;
 
   const start = async (): Promise<Sandbox> => {
     const problem = problemOf();
@@ -215,41 +257,107 @@ export function openComputer(load: () => Promise<Machines>, options: ComputerOpt
   };
   const running = () => {
     clearTimeout(timer);
-    return (machine ??= start().catch((error) => ((machine = undefined), Promise.reject(error))));
+    if (machine) return machine;
+    const mine = (place = options.place?.());
+    let started!: Promise<Sandbox>;
+    started = (async () => {
+      try {
+        // Also lets `machine` be set first.
+        await (mine?.ready ?? Promise.resolve());
+        up = true;
+        return await start();
+      } catch (error) {
+        if (machine === started) [machine, up] = [undefined, false];
+        mine?.leave();
+        throw error;
+      }
+    })();
+    return (machine = started);
+  };
+  const rest = (ms = idleMs()) => {
+    clearTimeout(timer);
+    if (machine && commands === 0 && !held) timer = setTimeout(() => void stop().catch(() => undefined), ms).unref();
+  };
+  /** The machine for one command, which keeps it on until it ends. */
+  const using = async <T>(work: (sandbox: Sandbox) => Promise<T>): Promise<T> => {
+    commands += 1;
+    try {
+      return await work(await running());
+    } finally {
+      commands -= 1;
+      rest();
+    }
   };
   const at = (path: string) => posix.resolve(WORKSPACE, path);
   const stop = async () => {
     clearTimeout(timer);
-    const held = machine;
+    const last = machine;
+    const mine = place;
+    if (!last) return;
     machine = undefined;
-    await (await held?.catch(() => undefined))?.stop();
+    stopped = true;
+    if (!up) mine?.leave();
+    try {
+      await (await last.catch(() => undefined))?.stop();
+    } finally {
+      up = false;
+      mine?.leave();
+      options.stopped?.();
+    }
   };
 
-  const readBytes = async (path: string, maxBytes: number) => {
-    const files = (await running()).fs();
-    if (!(await files.exists(at(path)))) return undefined;
-    const bytes = await files.read(at(path));
-    if (bytes.length > maxBytes) throw new Error(`${path} is larger than ${maxBytes} bytes`);
-    return bytes;
-  };
+  const readBytes = (path: string, maxBytes: number) =>
+    using(async (sandbox) => {
+      const files = sandbox.fs();
+      if (!(await files.exists(at(path)))) return undefined;
+      const bytes = await files.read(at(path));
+      if (bytes.length > maxBytes) throw new Error(`${path} is larger than ${maxBytes} bytes`);
+      return bytes;
+    });
   return {
     workspace: WORKSPACE,
     readBytes,
+    async start() {
+      await running();
+      rest();
+      const restarted = stopped;
+      stopped = false;
+      return { restarted };
+    },
+    async spawn([program, ...args], { cwd = WORKSPACE, screen }) {
+      commands += 1;
+      const over = () => ((commands -= 1), rest());
+      try {
+        const sandbox = await running();
+        const handle = await sandbox.execStreamWith(program!, (x) => (screen ? x.tty(true).envs({ TERM: "xterm-256color" }) : x).args(args).cwd(at(cwd)).stdinPipe());
+        if (screen) await handle.resize(screen.rows, screen.cols);
+        return ended(handle, over);
+      } catch (error) {
+        over();
+        throw error;
+      }
+    },
+    hold() {
+      held = true;
+      clearTimeout(timer);
+    },
+    idle(ms) {
+      held = false;
+      rest(ms);
+    },
     async readFile(path) {
       const bytes = await readBytes(path, settings.fileBytes);
       return bytes && Buffer.from(bytes).toString("utf8");
     },
     async writeFile(path, content) {
-      const files = (await running()).fs();
       const bytes = typeof content === "string" || content instanceof Uint8Array ? content : Buffer.concat(await Array.fromAsync(content));
-      await files.write(at(path), typeof bytes === "string" ? Buffer.from(bytes) : Buffer.from(bytes));
+      await using((sandbox) => sandbox.fs().write(at(path), typeof bytes === "string" ? Buffer.from(bytes) : Buffer.from(bytes)));
     },
     async listFiles(dir, maxEntries) {
-      const found = await (await running()).exec("find", [at(dir), "-type", "f", "-printf", "%P\\t%s\\n"]);
+      const found = await using((sandbox) => sandbox.exec("find", [at(dir), "-type", "f", "-printf", "%P\\t%s\\n"]));
       return found.code === 0 ? listing(found.stdout(), maxEntries) : undefined;
     },
-    async exec({ command, cwd, timeoutMs, env }: ExecRequest, signal: AbortSignal): Promise<ExecResult> {
-      const sandbox = await running();
+    exec: ({ command, cwd, timeoutMs, env }: ExecRequest, signal: AbortSignal): Promise<ExecResult> => using(async (sandbox) => {
       const since = performance.now();
       // `timeout` runs the command in a process group of its own, so a stop also ends what it started.
       const handle = await sandbox.execStreamWith("timeout", (x) =>
@@ -273,13 +381,24 @@ export function openComputer(load: () => Promise<Machines>, options: ComputerOpt
       const timedOut = !signal.aborted && (exitCode === 137 || exitCode === -1) && performance.now() - since >= timeoutMs - 50;
       const text = (chunks: Uint8Array[]) => Buffer.concat(chunks).toString("utf8");
       return { exitCode, stdout: text(output.stdout), stderr: text(output.stderr), timedOut, killed: timedOut || signal.aborted };
-    },
+    }),
     stop,
-    idle() {
-      clearTimeout(timer);
-      if (machine) timer = setTimeout(() => void stop().catch(() => undefined), settings.idleStopMs).unref();
-    },
   };
+}
+
+/** `handle`, which says when its command has ended. */
+function ended(handle: ExecHandle, over: () => void): ExecHandle {
+  const recv = handle.recv.bind(handle);
+  let done = false;
+  handle.recv = async (): Promise<ExecEvent | null> => {
+    const event = await recv().catch((error) => ((done ||= (over(), true)), Promise.reject(error)));
+    if (!done && (event === null || event.kind === "exited")) {
+      done = true;
+      over();
+    }
+    return event;
+  };
+  return handle;
 }
 
 /** The rows of `find -printf '%P\t%s\n'`. */
@@ -327,128 +446,6 @@ export function filesOf(of: (run: HarnessRun) => Computer, readDefinition: (sha2
       for (const [name, sha256] of Object.entries(files)) await put(computer, posix.join(folder, name), await readDefinition(sha256));
       mounted.add(folder);
       return { kind: "mounted" };
-    },
-  };
-}
-
-export interface ComputerImageInfo {
-  readonly reference: string;
-  readonly sizeBytes: number | null;
-}
-
-export interface ImagePrefetchStatus {
-  readonly image: string;
-  readonly status: "downloading" | "ready" | "failed";
-  readonly error?: string;
-}
-
-export interface ComputerImages {
-  list(): Promise<{ images: ComputerImageInfo[]; prefetches: ImagePrefetchStatus[] }>;
-  prefetch(image: string): Promise<{ image: string; status: "downloading" | "ready"; cached: boolean }>;
-  clear(): Promise<{ removed: number }>;
-}
-
-const IMAGE_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$/;
-
-function checkImageReference(image: string): string {
-  const trimmed = image.trim();
-  if (!trimmed || !IMAGE_REF_PATTERN.test(trimmed)) {
-    throw new LocalError(400, `Invalid image reference: ${image}`);
-  }
-  return trimmed;
-}
-
-function locateMsbCli(home: string): string {
-  try {
-    const entry = createRequire(import.meta.url).resolve("microsandbox");
-    const candidate = join(dirname(entry), "..", "bin", "microsandbox.cjs");
-    if (existsSync(candidate)) return candidate;
-  } catch {
-    // Fall back to the CLI-installed copy under `home`.
-  }
-  const installed = join(home, "lib", `microsandbox-${MACHINES_VERSION}`, "node_modules", "microsandbox", "bin", "microsandbox.cjs");
-  if (existsSync(installed)) return installed;
-  throw new Error("Could not locate the microsandbox CLI binary to pull the image.");
-}
-
-async function defaultPullImage(load: () => Promise<Machines>, home: string, image: string): Promise<void> {
-  await load();
-  const cli = locateMsbCli(home);
-  await new Promise<void>((resolve, reject) => {
-    let stderr = "";
-    const child = spawn(process.execPath, [cli, "pull", "-q", image], {
-      env: process.env,
-      stdio: ["ignore", "ignore", "pipe"],
-    });
-    child.stderr?.setEncoding("utf8");
-    child.stderr?.on("data", (chunk: string) => {
-      if (stderr.length < 2048) stderr += chunk.slice(0, 2048 - stderr.length);
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(stderr.trim() || `Image pull exited with code ${code ?? "unknown"}`));
-    });
-  });
-}
-
-export function openComputerImages(
-  load: () => Promise<Machines>,
-  home: string,
-  options: { problemOf?: () => string | undefined; pull?: (image: string) => Promise<void> } = {},
-): ComputerImages {
-  const problemOf = options.problemOf ?? machineProblem;
-  const pull = options.pull ?? ((image: string) => defaultPullImage(load, home, image));
-  const statuses = new Map<string, ImagePrefetchStatus>();
-
-  return {
-    async list() {
-      if (problemOf()) return { images: [], prefetches: [] };
-      const { Image } = await load();
-      const found = await Image.list();
-      return {
-        images: found.map((item) => ({ reference: item.reference, sizeBytes: item.sizeBytes ?? null })),
-        prefetches: [...statuses.values()],
-      };
-    },
-    async prefetch(rawImage: string) {
-      const image = checkImageReference(rawImage);
-      const problem = problemOf();
-      if (problem) throw new LocalError(400, problem);
-      const { Image } = await load();
-      const found = await Image.list();
-      if (found.some((item) => item.reference === image)) {
-        statuses.delete(image);
-        return { image, status: "ready", cached: true };
-      }
-      if (statuses.get(image)?.status === "downloading") {
-        return { image, status: "downloading", cached: false };
-      }
-      statuses.set(image, { image, status: "downloading" });
-      void pull(image).then(
-        () => statuses.set(image, { image, status: "ready" }),
-        (error: unknown) => statuses.set(image, { image, status: "failed", error: error instanceof Error ? error.message : String(error) }),
-      );
-      return { image, status: "downloading", cached: false };
-    },
-    async clear() {
-      if (problemOf()) return { removed: 0 };
-      const { Image } = await load();
-      const found = await Image.list();
-      let removed = 0;
-      for (const item of found) {
-        try {
-          await Image.remove(item.reference, { force: false });
-          removed += 1;
-        } catch {
-          // Skip images currently held by a running session.
-        }
-      }
-      await Image.prune().catch(() => undefined);
-      for (const [key, entry] of statuses) {
-        if (entry.status === "ready") statuses.delete(key);
-      }
-      return { removed };
     },
   };
 }

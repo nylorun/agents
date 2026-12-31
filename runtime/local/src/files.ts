@@ -3,7 +3,7 @@
  * agent folders, and the parts of a record too large for the log.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, open as openFile, readFile, rename } from "node:fs/promises";
+import { mkdir, open as openFile, readFile, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ArtifactMeta, ParamsOf, ResultOf } from "@nylorun/core/harness-api";
 import { HarnessApiError } from "@nylorun/core/harness-api";
@@ -71,6 +71,11 @@ export async function openFiles(dir: string, maxBytes: number) {
     open,
     /** Keeps `bytes` by their hash. */
     define: (hash: string, bytes: Uint8Array | string) => write(hash, bytes),
+    /** Deletes files a session kept. */
+    async remove(ids: readonly string[]): Promise<void> {
+      const names = (await readdir(dir)).filter((name) => ids.some((id) => name.startsWith(`${id}.`)));
+      await Promise.all(names.map((name) => rm(join(dir, name), { force: true })));
+    },
     defined: (hash: string) => readFile(join(dir, hash.replace("sha256:", ""))),
     /** A harness's read of a file of session `owner`. */
     async read(owner: string, { artifactId, version, offset = 0, length }: ParamsOf<"artifact.read">): Promise<ResultOf<"artifact.read">> {

@@ -16,7 +16,7 @@ import { mcpFactsOf } from "../../shared/src/mcp/snapshot.js";
 import { reasonOf, strictestRule } from "../../shared/src/rules.js";
 import { runSandboxTool } from "../../shared/src/sandbox/tools.js";
 import { addRule, loadAgent } from "./agent.js";
-import { ComputerError, filesOf, type Computer } from "./computer.js";
+import { ComputerError, filesOf, type Computer, type Machine } from "./computer.js";
 import type { Files } from "./files.js";
 import type { LogEvent, SessionLog, SessionState, Store } from "./log.js";
 import { openMcp } from "./mcp.js";
@@ -24,7 +24,7 @@ import { descriptorOf, modelCaller, modelOf, subagentModels } from "./model.js";
 import { LocalError, type Keys, type Settings } from "./settings.js";
 
 type Effect = ParamsOf<"effect.intent">["effect"];
-type SessionComputer = Computer & { idle?(): void };
+type SessionComputer = Computer & Partial<Pick<Machine, "start" | "hold" | "idle">>;
 
 export interface RuntimeOptions {
   readonly store: Store;
@@ -35,7 +35,8 @@ export interface RuntimeOptions {
   readonly folder: string;
   /** The computer of a session, made when a turn first needs it. */
   readonly computer: (session: { id: string; state: SessionState; report: (event: LogEvent) => void }) => SessionComputer;
-  readonly removeComputer?: (id: string) => Promise<void>;
+  /** Whether session `id` has nothing open, so its record is read only when somebody asks for it. */
+  readonly resting?: (id: string) => boolean;
   /**
    * How an explicit `tool-policy.json` `ask` rule is handled: `ask` holds it for an answer;
    * `allow` and `refuse` answer it, for a run nobody watches. Calls without a rule run
@@ -45,6 +46,7 @@ export interface RuntimeOptions {
 }
 
 export interface NewSession {
+  readonly id?: string;
   /** The agent's folder. */
   readonly folder: string;
   readonly message: string;
@@ -56,6 +58,10 @@ export interface NewSession {
   readonly ports?: readonly number[];
   /** Git repositories cloned into `/workspace` once when the session's computer starts. */
   readonly repositories?: readonly GitRepository[];
+  /** What the agent reads after the message, and a person does not. */
+  readonly note?: string;
+  /** What a run's record keeps of how it was started. With `by`, somebody else's agent does the work. */
+  readonly run?: Partial<Pick<SessionState, "task" | "description" | "by" | "plugins" | "resources" | "copies" | "machine">>;
 }
 
 const completed = (value: unknown) => ({ status: "completed" as const, outcome: { value } });
@@ -70,6 +76,8 @@ export async function startRuntime(options: RuntimeOptions) {
   /** Runs the harness holds, and what stopped one from here. */
   const running = new Map<string, { log: SessionLog; broken?: string }>();
   const ready: SessionLog[] = [];
+  /** Sessions whose computer is on its way. */
+  const starting = new Set<SessionLog>();
   const idle: ((grant: never) => void)[] = [];
   let stopping = false;
 
@@ -78,7 +86,16 @@ export async function startRuntime(options: RuntimeOptions) {
     if (!log) throw new LocalError(404, `No session ${id}`);
     return log;
   };
-  const busy = (log: SessionLog) => ready.includes(log) || [...running.values()].some((run) => run.log === log);
+  const ids = new Set(await store.ids());
+  const loading = new Map<string, Promise<SessionLog>>();
+  /** A session, read from its record when it wasn't yet. */
+  const open = async (id: string): Promise<SessionLog> => {
+    if (sessions.has(id) || !ids.has(id)) return find(id);
+    let log = loading.get(id);
+    if (!log) loading.set(id, (log = store.session(id).load().then((read) => (sessions.set(id, read), read)).finally(() => loading.delete(id))));
+    return log;
+  };
+  const busy = (log: SessionLog) => starting.has(log) || ready.includes(log) || [...running.values()].some((run) => run.log === log);
 
   const turnStart = ({ id, state: s }: SessionLog) => ({
     type: "turn.start",
@@ -116,15 +133,31 @@ export async function startRuntime(options: RuntimeOptions) {
 
   /** Goes on with what the log says is next: an open turn, or the oldest waiting message. */
   const advance = async (log: SessionLog): Promise<void> => {
-    if (stopping || busy(log) || log.state.asks.length > 0) return;
-    if (!log.state.turn) {
-      const next = log.state.inbox[0];
-      if (!next) return computers.get(log.id)?.idle?.();
-      const turnId = randomUUID();
-      await log.append({ type: "turn.started", turnId, message: next.id, checkpoint: checkpoint(log, turnId, next.text) });
+    if (stopping || busy(log)) return;
+    if (log.state.asks.length > 0 || (!log.state.turn && log.state.inbox.length === 0)) return computers.get(log.id)?.idle?.();
+    starting.add(log);
+    try {
+      if (!log.state.turn) {
+        const next = log.state.inbox[0]!;
+        const turnId = randomUUID();
+        await log.append({ type: "turn.started", turnId, message: next.id, checkpoint: log.state.by ? null : checkpoint(log, turnId, next.text) });
+      }
+      const { turn } = log.state;
+      const computer = computerOf(log.id);
+      let failed: Error | undefined;
+      // A person's own agent thinks between two commands, so its computer may rest there.
+      if (!log.state.by) computer.hold?.();
+      await computer.start?.().catch((error: Error) => (failed = error));
+      if (stopping) return;
+      if (failed && log.state.turn === turn) await log.append({ type: "turn.failed", turnId: turn!.id, status: "failed", message: failed.message });
+      if (log.state.by) return;
+      if (log.state.turn === turn) ready.push(log);
+    } finally {
+      starting.delete(log);
     }
-    if (!busy(log)) ready.push(log);
-    dispatch();
+    if (ready.includes(log)) return dispatch();
+    // It ended while its computer started: what waits is next.
+    return advance(log);
   };
 
   /** Whether an MCP call runs, asks or is refused: by the agent's strictest rule for it, else allowed autonomously. */
@@ -292,19 +325,25 @@ export async function startRuntime(options: RuntimeOptions) {
   await harness.start();
 
   // The log is the list of sessions: every open turn goes on from its last record.
-  await Promise.all((await store.ids()).map(async (id) => sessions.set(id, await store.session(id).load())));
-  for (const log of sessions.values()) await advance(log);
+  await Promise.all([...ids].filter((id) => !options.resting?.(id)).map(open));
+  for (const log of sessions.values())
+    if (log.state.by && log.state.turn) await log.append({ type: "turn.failed", turnId: log.state.turn.id, status: "failed", message: `Nylorun was closed before ${log.state.by} finished this run` });
+    else void advance(log).catch((error) => console.error(error));
 
   return {
-    sessions: () => [...sessions.values()],
-    find,
+    ids: () => [...ids],
+    open,
+    /** A session that was read already. */
+    held: (id: string) => sessions.get(id),
+    computerOf,
     running: (log: SessionLog) => busy(log) || (log.state.turn !== undefined && log.state.asks.length === 0) || log.state.inbox.length > 0,
-    async create({ folder, message, model, workspace, ports = [], repositories = [] }: NewSession): Promise<SessionLog> {
+    async create({ id = randomUUID(), folder, message, note, model, workspace, ports = [], repositories = [], run }: NewSession): Promise<SessionLog> {
       const agent = await loadAgent(folder, files);
-      const name = model ?? agent.model ?? keys.NYLORUN_MODEL;
-      if (!name) throw new LocalError(400, "No model: name one in AGENT.md (model: <provider>/<model>), or set NYLORUN_MODEL in .env");
-      modelOf(name, keys);
-      const id = randomUUID();
+      const name = run?.by ? undefined : (model ?? agent.model ?? settings.defaultModel ?? keys.NYLORUN_MODEL);
+      if (!run?.by) {
+        if (!name) throw new LocalError(400, "No model: name one in AGENT.md (model: <provider>/<model>), or set NYLORUN_MODEL in .env");
+        modelOf(name, keys);
+      }
       const given = workspace ? resolve(workspace) : join(options.folder, id);
       await mkdir(given, { recursive: true });
       // A virtual machine refuses a folder reached through a link, such as a Mac's /tmp.
@@ -312,16 +351,18 @@ export async function startRuntime(options: RuntimeOptions) {
       const log = store.session(id);
       const { manifest, environment, headers, rules, version } = agent;
       await log.append(
-        { type: "session.created", agent: agent.name, folder: resolve(folder), model: name, workspace: place, ports: [...ports], ...(repositories.length > 0 ? { repositories: [...repositories] } : {}), manifest, environment, headers, rules, version },
-        { type: "message.user", id: randomUUID(), text: message },
+        { type: "session.created", ...run, agent: agent.name, folder: resolve(folder), model: name, workspace: place, ports: [...ports], ...(repositories.length > 0 ? { repositories: [...repositories] } : {}), manifest, environment, headers, rules, version },
+        { type: "message.user", id: randomUUID(), text: message, ...(note ? { note } : {}) },
       );
+      ids.add(id);
       sessions.set(id, log);
-      await advance(log);
+      // Its computer may wait in the queue, and nobody waits here for that.
+      void advance(log).catch((error) => console.error(error));
       return log;
     },
     async message(log: SessionLog, text: string) {
       await log.append({ type: "message.user", id: randomUUID(), text });
-      await advance(log);
+      void advance(log).catch((error) => console.error(error));
     },
     /** `always` also lets the tool run from now on, by a rule in the agent's folder. */
     async answer(log: SessionLog, effectId: string, approved: boolean, always = false) {
@@ -331,7 +372,7 @@ export async function startRuntime(options: RuntimeOptions) {
       if (rule && ask.reason) throw new LocalError(409, "A rule of the agent asks about this tool: change it in tool-policy.json");
       if (rule) addRule(log.state.folder, rule);
       await log.append({ type: "interaction.answered", effectId, approved, ...(rule ? { rule } : {}) });
-      await advance(log);
+      void advance(log).catch((error) => console.error(error));
     },
     async cancel(log: SessionLog) {
       const run = [...running].find(([, held]) => held.log === log);
@@ -339,14 +380,17 @@ export async function startRuntime(options: RuntimeOptions) {
       const at = ready.indexOf(log);
       if (at >= 0) ready.splice(at, 1);
       if (log.state.turn) await log.append({ type: "turn.failed", turnId: log.state.turn.id, status: "cancelled" });
+      if (starting.has(log) || log.state.by) await computers.get(log.id)?.stop();
+      else await advance(log);
     },
     async remove(log: SessionLog) {
-      if (busy(log)) throw new LocalError(409, "The session is running: cancel it first");
+      if (busy(log) || (log.state.by && log.state.turn)) throw new LocalError(409, "It is running: stop it first");
       sessions.delete(log.id);
+      ids.delete(log.id);
       await computers.get(log.id)?.stop();
       computers.delete(log.id);
-      await options.removeComputer?.(log.id);
       await store.remove(log.id);
+      await files.remove(log.state.files.map(({ id }) => id));
       await rm(join(options.folder, log.id), { recursive: true, force: true });
     },
     async stop() {
