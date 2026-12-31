@@ -1,5 +1,13 @@
 # nylorun
 
+## 0.48.1-beta
+
+### Patch Changes
+
+- 8b4a0bc: Deleting a run while the app shows it no longer writes an error to the Runtime's output.
+- 6cac96e: A run that waits for a computer starts as soon as another run is done, instead of waiting until that run's
+  computer has been idle for a minute. `nylorun run` says when commands start inside the copy of what you added.
+
 ## 0.48.0-beta
 
 ### Minor Changes

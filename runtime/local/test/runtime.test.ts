@@ -183,4 +183,17 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     const second = await open(() => "Done.", { data });
     expect(answerOf(await second.runtime.open(log.id))).toHaveLength(900_000);
   });
+
+  it("ends for its reader when the session is deleted", async () => {
+    const { runtime } = await open(() => "Done.");
+    const log = await runtime.create({ folder: folderOf({ "AGENT.md": AGENT }), message: "Say done" });
+    await ended(log);
+    const types: string[] = [];
+    const reading = (async () => {
+      for await (const { event } of log.follow(0)) types.push(event.type);
+    })();
+    await until(() => types.includes("turn.completed"));
+    await runtime.remove(log);
+    await reading;
+  });
 });

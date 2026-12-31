@@ -37,7 +37,13 @@ export async function openLocal({ home, version, keys, settings, program, load, 
     const files = await openFiles(join(home, "files"), settings.fileBytes);
     let runs: Runs | undefined;
     const ended = (session: SessionLog) => void runs?.rest(session).catch((error) => console.error(error));
-    const places = openPlaces(settings, () => freeBytes(home));
+    /** The computers of finished runs, still on for the person's next message. They give their places up when another has to wait. */
+    const spare = new Set<Machine>();
+    const makePlace = () => {
+      for (const own of spare) own.idle(0);
+      spare.clear();
+    };
+    const places = openPlaces(settings, () => freeBytes(home), makePlace);
     const computers = openComputers({ load, home, keys, settings, places, ...(machine ? { open: machine, remove: async () => undefined } : {}) });
     const runtime = await startRuntime({
       store: await openStore(log.url, log.key, files, ended),
@@ -49,8 +55,18 @@ export async function openLocal({ home, version, keys, settings, program, load, 
       resting: resting(home),
       computer({ state, report }) {
         const own = computers.machineOf(state.machine!, report);
-        // While others wait for a place, one that isn't used gives its own up at once.
-        return { ...own, idle: () => own.idle(!state.by && places.waiting() ? 0 : undefined) };
+        return {
+          ...own,
+          hold() {
+            spare.delete(own);
+            own.hold();
+          },
+          idle() {
+            own.idle();
+            if (!state.by) spare.add(own);
+            if (places.waiting()) makePlace();
+          },
+        };
       },
     });
     const folders = openFolders(home, keys);

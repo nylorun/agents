@@ -230,7 +230,8 @@ const run: Command = async (terminal, args) => {
   const wait = queued ? "\nIt waits for its turn: other computers run now. The first command waits with it." : "";
   if (own) return answer(now, `Run ${now.id} started. Nylorun's own agent does the work.${wait}\n\nNext: nylorun runs ${now.id} to see how it goes`);
   const instructions = (await client.task(task)).files.find(({ path }) => path === "AGENT.md")?.text?.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
-  const place = now.resources.length > 0 ? "a copy of what you added, in /workspace. The person's own files don't change" : "an empty /workspace";
+  const one = now.resources.length === 1 && !("file" in now.resources[0]!);
+  const place = now.resources.length > 0 ? `a copy of what you added, in /workspace.${one ? " Commands start in the copy." : ""} The person's own files don't change` : "an empty /workspace";
   return answer(
     now,
     `Run ${now.id} started on the computer ${now.computer}, with ${place}.${wait}\n\nThe task:\n\n${instructions}\n\nThe whole task, with its skills, is in /workspace/.task on the computer.\n\nNext:\n  nylorun exec ${now.id} -- <command>             work on the computer\n  nylorun finish ${now.id} --result "<outcome>"   end the run; --file <path> keeps a file, --failed says it failed`,

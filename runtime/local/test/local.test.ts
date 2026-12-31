@@ -147,6 +147,15 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("computers, tasks and runs", (
     expect((await client.plugins())[0]).toMatchObject({ name: "shop", secrets: [{ name: "SHOP_KEY", ready: false }, { name: "READY", ready: true }] });
   });
 
+  it("gives a new run the place of a finished one whose computer is still on", async () => {
+    const { client, ended } = await open(() => "Done.", { settings: { computersAtOnce: 1 } });
+    await client.startRun({ task: "fix" });
+    await ended(1);
+    await client.startRun({ task: "fix" });
+    await ended(2);
+    expect((await client.computers()).find(({ run }) => run === 1)!.status).toBe("stopped");
+  });
+
   it("queues a run while others hold every place, and goes on when one is free", async () => {
     const { client, until, exec, ended } = await open(undefined, { settings: { computersAtOnce: 1 } });
     await client.startRun({ task: "fix", by: "Codex" });

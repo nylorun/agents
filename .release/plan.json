@@ -2,10 +2,6 @@
   "version": 1,
   "channel": "beta",
   "packages": {
-    "core": "0.81.0-beta",
-    "harness": "0.46.4-beta",
-    "agents": "0.53.2-beta",
-    "runtime": "0.89.2-beta",
-    "nylorun": "0.48.0-beta"
+    "nylorun": "0.48.1-beta"
   }
 }
