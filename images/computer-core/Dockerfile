@@ -32,3 +32,13 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
 RUN pip install --no-cache-dir "playwright==${PLAYWRIGHT_VERSION}" \
  && playwright install --with-deps --only-shell chromium \
  && rm -rf /var/lib/apt/lists/* /root/.cache
+
+# ghcr.io/nylorun/computer-stagehand: the browser image with Stagehand's library and the full Chromium,
+# since Stagehand loads an extension, which the headless shell can't. The library is in
+# /opt/tools/node_modules, where code imports it by its path, and the browser is `chrome`.
+FROM browser AS stagehand
+ARG STAGEHAND_VERSION=4.5.0
+RUN playwright install --no-shell chromium \
+ && ln -s "$(find "$PLAYWRIGHT_BROWSERS_PATH" -path '*/chromium-*' -name chrome -type f)" /usr/local/bin/chrome \
+ && npm install --prefix /opt/tools --no-audit --no-fund "@browserbasehq/stagehand@${STAGEHAND_VERSION}" \
+ && rm -rf /root/.cache /root/.npm

@@ -1,4 +1,4 @@
-# ghcr.io/nylorun/computer-core and computer-browser: the computers agents run on, from one
+# ghcr.io/nylorun/computer-core, computer-browser and computer-stagehand: the computers agents run on, from one
 # Dockerfile. On a pull request that changes it: an amd64 build and the smoke tests. By hand, from
 # main: the same, then a push of one tag (a build number) of each for amd64 and arm64.
 name: Computer core images
@@ -10,6 +10,11 @@ on:
       - .github/workflows/computer-core-image.yml
   workflow_dispatch:
     inputs:
+      image:
+        description: "The image to push"
+        required: true
+        type: choice
+        options: [all, core, browser, stagehand]
       version:
         description: "The tag to push: a build number (e.g. 1)"
         required: true
@@ -32,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [core, browser]
+        target: ${{ fromJSON((inputs.image || 'all') == 'all' && '["core","browser","stagehand"]' || format('["{0}"]', inputs.image)) }}
     env:
       IMAGE: ghcr.io/nylorun/computer-${{ matrix.target }}
       VERSION: ${{ inputs.version }}
