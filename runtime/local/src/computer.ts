@@ -4,7 +4,7 @@
  * folder of this computer; a person's own computer keeps it on its disk.
  */
 import { createHash } from "node:crypto";
-import { accessSync, constants, mkdirSync } from "node:fs";
+import { accessSync, constants, mkdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import type { ExecEvent, ExecHandle, Sandbox } from "microsandbox";
@@ -179,7 +179,8 @@ async function startMachine(load: () => Promise<Machines>, options: ComputerOpti
     .quietLogs()
     .network((network) => network.policy(policy as never));
   const { folder } = options;
-  if (folder) builder = builder.volume(WORKSPACE, (volume) => volume.bind(folder));
+  // microsandbox refuses a path that goes through a link, as a home moved to another disk has.
+  if (folder) builder = builder.volume(WORKSPACE, (volume) => volume.bind(realpathSync(folder)));
   if (disk) builder = builder.rootDisk(megabytes(String(disk)));
   if (listed) builder = builder.interceptTls();
   const declared = new Set(credentials.map(({ name }) => name));

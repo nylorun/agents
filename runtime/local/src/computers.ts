@@ -134,7 +134,7 @@ export function openComputers({ load, home, keys, settings, places, changed, ...
         ...(run === undefined ? {} : { run }),
         ...(doing ? { doing } : {}),
         environment: { image: referenceOf(image ?? settings.defaultImage), ...rest, resources: { cpus: settings.cpus, memory: settings.memory, ...rest.resources } },
-        idleStop: idleStop ?? Math.round(settings.idleStopMs / 1000),
+        idleStop: idleStop ?? Math.round((by === "You" ? settings.idleStopMs : settings.agentIdleStopMs) / 1000),
         createdAt: new Date().toISOString(),
         ...(folder ? { folder } : {}),
         known: false,
