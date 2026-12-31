@@ -76,7 +76,8 @@ nylorun exec scratch               # a terminal
 nylorun computers delete scratch
 ```
 
-A computer nothing uses stops after a minute. Its files stay, and the next command starts it again.
+A computer nothing uses stops after a minute, or after 10 minutes in a run your own agent does. Its
+files stay, but programs left running on it end. The next command starts it again.
 Programs left running end, and `nylorun exec` says so.
 
 ## An HTTP API
