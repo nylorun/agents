@@ -57,7 +57,7 @@ export async function execute(client: RuntimeClient, name: string, start: ExecSt
 /** A terminal: the keys go as they are typed, and the screen's size with them. */
 export async function terminal(client: RuntimeClient, name: string, command: string[], err: (line: string) => void): Promise<number> {
   const { stdin, stdout, stderr } = process;
-  const size = () => ({ rows: stdout.rows ?? 24, cols: stdout.columns ?? 80 });
+  const size = () => ({ rows: stdout.rows || 24, cols: stdout.columns || 80 });
   stdin.setRawMode?.(true);
   try {
     return await execute(client, name, { command, screen: size() }, { input: stdin, output: stdout, error: stderr }, err);
