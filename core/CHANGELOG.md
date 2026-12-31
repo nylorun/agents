@@ -1,5 +1,12 @@
 # @nylorun/core
 
+## 0.81.0-beta
+
+### Minor Changes
+
+- add03ff: `@nylorun/core/runtime-api`: the schemas, types and client of the local Runtime's API of computers, tasks
+  and runs.
+
 ## 0.80.0-beta
 
 ### Minor Changes

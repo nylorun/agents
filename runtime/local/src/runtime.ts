@@ -140,7 +140,7 @@ export async function startRuntime(options: RuntimeOptions) {
       if (!log.state.turn) {
         const next = log.state.inbox[0]!;
         const turnId = randomUUID();
-        await log.append({ type: "turn.started", turnId, message: next.id, checkpoint: log.state.by ? null : checkpoint(log, turnId, next.text) });
+        await log.append({ type: "turn.started", turnId, message: next.id, checkpoint: checkpoint(log, turnId, next.text) });
       }
       const { turn } = log.state;
       const computer = computerOf(log.id);
@@ -350,9 +350,12 @@ export async function startRuntime(options: RuntimeOptions) {
       const place = await realpath(given);
       const log = store.session(id);
       const { manifest, environment, headers, rules, version } = agent;
+      const messageId = randomUUID();
       await log.append(
         { type: "session.created", ...run, agent: agent.name, folder: resolve(folder), model: name, workspace: place, ports: [...ports], ...(repositories.length > 0 ? { repositories: [...repositories] } : {}), manifest, environment, headers, rules, version },
-        { type: "message.user", id: randomUUID(), text: message, ...(note ? { note } : {}) },
+        { type: "message.user", id: messageId, text: message, ...(note ? { note } : {}) },
+        // Somebody else's agent may work from the moment it knows the run.
+        ...(run?.by ? [{ type: "turn.started" as const, turnId: randomUUID(), message: messageId, checkpoint: null }] : []),
       );
       ids.add(id);
       sessions.set(id, log);
