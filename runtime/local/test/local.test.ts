@@ -125,6 +125,15 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("computers, tasks and runs", (
     expect(await exec(id, ["true"])).toMatchObject({ code: 0, notes: [expect.stringContaining("started again")] });
   });
 
+  it("takes the end of a run that a person's own agent started a moment ago", async () => {
+    const { client, ended } = await open();
+    for (let id = 1; id <= 5; id += 1) {
+      await client.startRun({ task: "fix", by: "Codex" });
+      await client.finishRun(id, { result: "Done" });
+      expect(await ended(id)).toMatchObject({ status: "completed", result: "Done" });
+    }
+  });
+
   it("says what a task needs before it runs, and starts nothing", async () => {
     const { client } = await open(undefined, { keys: { READY: "v" } });
     await client.savePlugin("shop", { files: { "plugin.json": JSON.stringify({ $schema: PLUGIN, name: "shop", version: "1.0.0", description: "Shop", extensions: { "com.nylorun": { credentials: [{ name: "SHOP_KEY", hosts: ["api.shop.example"] }, { name: "READY", hosts: ["a.example"] }] } } }), "skills/shop/SKILL.md": "---\nname: shop\ndescription: Shop\n---\nShop.\n" } });
