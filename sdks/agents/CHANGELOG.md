@@ -1,5 +1,13 @@
 # @nylorun/agents
 
+## 0.53.2-beta
+
+### Patch Changes
+
+- Carry the released core.
+- Updated dependencies [add03ff]
+  - @nylorun/core@0.81.0-beta
+
 ## 0.53.1-beta
 
 ### Patch Changes

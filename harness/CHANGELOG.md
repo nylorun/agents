@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.46.4-beta
+
+### Patch Changes
+
+- Carry the released core.
+- Updated dependencies [add03ff]
+  - @nylorun/core@0.81.0-beta
+
 ## 0.46.3-beta
 
 ### Patch Changes
