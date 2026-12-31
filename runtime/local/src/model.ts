@@ -42,7 +42,7 @@ export function modelOf(name: string, keys: Keys): HostModelSecret {
 }
 
 /** The variable a provider's key is read from, for the message that asks for it. */
-function envNameOf(provider: string): string {
+export function envNameOf(provider: string): string {
   if (provider === CUSTOM) return "NYLORUN_MODEL_KEY";
   // Asked with every name set, the registry answers with the ones it reads.
   const every = new Proxy({} as Record<string, string>, { get: () => "set" });

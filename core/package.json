@@ -68,6 +68,10 @@
       "import": "./dist/harness-api/index.js"
     },
     "./harness-api/schema.json": "./dist/harness-api/harness-api.schema.json",
+    "./runtime-api": {
+      "types": "./dist/runtime-api/index.d.ts",
+      "import": "./dist/runtime-api/index.js"
+    },
     "./manifest-schemas": {
       "types": "./dist/manifest-schemas.d.ts",
       "import": "./dist/manifest-schemas.js"

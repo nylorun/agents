@@ -36,12 +36,18 @@ describe("nylorun", () => {
   it("lists its commands, each with its own help", () => {
     const { code, stdout } = nylorun(["--help"]);
     expect(code).toBe(0);
-    expect([...stdout.matchAll(/^ {2}([a-z]+) /gm)].map((match) => match[1])).toEqual(["init", "check", "run", "serve", "migrate"]);
-    for (const command of ["init", "check", "run", "serve", "migrate"]) {
+    expect([...stdout.matchAll(/^ {2}([a-z]+) /gm)].map((match) => match[1])).toEqual(["guide", "tasks", "run", "exec", "finish", "runs", "computers", "copy", "serve", "init", "check", "run", "migrate"]);
+    for (const command of ["init", "check", "run", "serve", "migrate", "tasks", "exec", "finish", "runs", "computers", "copy"]) {
       const help = nylorun([command, "--help"]);
       expect({ code: help.code, stderr: help.stderr }).toEqual({ code: 0, stderr: "" });
       expect(help.stdout).toMatch(new RegExp(`nylorun ${command}`));
     }
+  });
+
+  it("says how to start Nylorun when it isn't running", () => {
+    const { code, stderr } = nylorun(["runs"]);
+    expect(code).toBe(1);
+    expect(stderr).toContain("Open the Nylorun app, or run `nylorun serve`");
   });
 
   it.each([

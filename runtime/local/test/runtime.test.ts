@@ -5,9 +5,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ComputerError } from "../src/computer.js";
 import { openFiles } from "../src/files.js";
-import { answerOf, api } from "../src/http.js";
 import { startLog } from "../src/log-program.js";
-import { openStore, type SessionLog } from "../src/log.js";
+import { answerOf, openStore, type SessionLog } from "../src/log.js";
 import { startRuntime, type RuntimeOptions } from "../src/runtime.js";
 import { SettingsSchema } from "../src/settings.js";
 import { folderComputer, folderOf, mcpServer, scriptedModel, type ModelRequest, type Reply } from "./fixtures.js";
@@ -82,7 +81,7 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     await first.close();
     hold = false;
     const second = await open(script, { data: first.data });
-    const again = second.runtime.find(log.id);
+    const again = await second.runtime.open(log.id);
     expect(await ended(again)).toMatchObject({ status: "completed" });
     expect(readFileSync(join(first.data, "workspaces", log.id, "count.txt"), "utf8")).toBe("once\n");
   });
@@ -173,7 +172,7 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     expect(answerOf(log)).toBe("Here again.");
     await close();
     const second = await open(() => "Done.", { data });
-    expect(answerOf(second.runtime.find(log.id))).toBe("Here again.");
+    expect(answerOf(await second.runtime.open(log.id))).toBe("Here again.");
   });
 
   it("keeps a result too large for one record", async () => {
@@ -182,23 +181,6 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("the local Runtime", () => {
     await ended(log);
     await close();
     const second = await open(() => "Done.", { data });
-    expect(answerOf(second.runtime.find(log.id))).toHaveLength(900_000);
-  });
-
-  it("serves sessions over HTTP to a caller with the key", async () => {
-    const { runtime, files } = await open(() => "Hello.");
-    const project = folderOf({ "agents/helper/AGENT.md": AGENT });
-    const app = api(runtime, files, project, "k".repeat(32));
-    const call = (path: string, init: RequestInit = {}) => app.request(path, { ...init, headers: { authorization: `Bearer ${"k".repeat(32)}`, "content-type": "application/json" } });
-    expect((await app.request("/v1/sessions")).status).toBe(401);
-    expect(await (await call("/v1/agents")).json()).toMatchObject({ agents: [{ name: "helper", model: "custom/scripted" }] });
-    const created = (await (await call("/v1/sessions", { method: "POST", body: JSON.stringify({ agent: "helper", message: "Hi" }) })).json()) as { id: string };
-    await ended(runtime.find(created.id));
-    expect(await (await call(`/v1/sessions/${created.id}`)).json()).toMatchObject({ status: "idle", answer: "Hello.", title: "Hi" });
-    const events = (await call(`/v1/sessions/${created.id}/events`)).body!.getReader();
-    expect(new TextDecoder().decode((await events.read()).value)).toContain("session.created");
-    await events.cancel();
-    expect((await call(`/v1/sessions/${created.id}`, { method: "DELETE" })).status).toBe(204);
-    expect((await call(`/v1/sessions/${created.id}`)).status).toBe(404);
+    expect(answerOf(await second.runtime.open(log.id))).toHaveLength(900_000);
   });
 });

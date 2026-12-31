@@ -1,123 +1,95 @@
-/** The local Runtime's HTTP API, on this computer alone and behind one key. */
+/** The Runtime API of this computer, on 127.0.0.1 alone and behind one key. */
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import { GitRepositorySchema, MAX_REPOSITORIES } from "@nylorun/core/folder";
-import { agentFolders, loadAgent } from "./agent.js";
-import type { ComputerImages } from "./computer.js";
-import type { Files } from "./files.js";
-import type { SessionLog } from "./log.js";
-import { mergeRepositories } from "./repositories.js";
-import type { Runtime } from "./runtime.js";
+import { AnswerSchema, FinishRunSchema, HostSettingsSchema, NewComputerSchema, SavePluginSchema, SaveTaskSchema, StartRunSchema } from "@nylorun/core/runtime-api";
+import type { Computers } from "./computers.js";
+import { serveExec, type ExecTarget } from "./exec.js";
+import type { Folders } from "./folders.js";
+import type { HostState } from "./host.js";
+import type { Images } from "./images.js";
+import type { Providers } from "./providers.js";
+import type { Runs } from "./runs.js";
 import { LocalError } from "./settings.js";
 
-const text = z.string().min(1);
-const Create = z.strictObject({
-  /** An agent of the project, by name, or `folder`, any agent folder of this computer. */
-  agent: text.optional(),
-  folder: text.optional(),
-  message: text,
-  model: text.optional(),
-  workspace: text.optional(),
-  ports: z.array(z.number().int().min(1).max(65535)).optional(),
-  repositories: z.array(GitRepositorySchema).max(MAX_REPOSITORIES).optional(),
-});
-const Message = z.strictObject({ message: text });
-const Answer = z.strictObject({ id: text, approved: z.boolean(), always: z.boolean().optional() });
-const Prefetch = z.strictObject({ image: text });
+const MessageSchema = z.strictObject({ message: z.string().min(1) });
 
-/** The last answer the agent gave: its text, or as JSON what its output schema asks for. */
-export function answerOf(log: SessionLog): string | undefined {
-  const last = log.state.transcript.findLast((entry) => entry.kind === "candidate");
-  const words = last?.candidate.output.flatMap((part: { type: string; text?: string; value?: unknown }) => (part.type === "text" ? [part.text!] : part.type === "json" ? [JSON.stringify(part.value)] : []));
-  return words?.length ? words.join("") : undefined;
+export interface Parts {
+  readonly computers: Computers;
+  readonly folders: Folders;
+  readonly runs: Runs;
+  readonly images: Images;
+  readonly providers: Providers;
+  readonly host: HostState;
 }
 
-export function sessionView(runtime: Runtime, log: SessionLog) {
-  const { agent, folder, version, title, model, workspace, createdAt, asks, last, inbox, ports, environment, repositories } = log.state;
-  const status = asks.length > 0 ? "waiting" : runtime.running(log) ? "running" : last?.status === "failed" ? "failed" : "idle";
-  const merged = mergeRepositories(environment.repositories, repositories);
-  return { id: log.id, agent, folder, version, title, model, workspace, ports, repositories: merged, createdAt, status, asks, queued: inbox.length, ...(last ? { last } : {}), answer: answerOf(log) };
-}
+const same = (key: string) => {
+  const expected = Buffer.from(key);
+  return (given: string) => Buffer.byteLength(given) === expected.length && timingSafeEqual(Buffer.from(given), expected);
+};
 
-export function api(runtime: Runtime, files: Files, project: string | undefined, key: string, images?: ComputerImages): Hono {
-  const app = new Hono();
+export function api({ computers, folders, runs, images, providers, host }: Parts, key: string): Hono {
+  const app = new Hono().basePath("/v1");
   app.onError((error, c) => {
-    if (error instanceof LocalError) return c.json({ error: error.message }, error.status);
+    if (error instanceof LocalError) return c.json({ error: error.message, ...(error.needs ? { needs: error.needs } : {}) }, error.status);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: error instanceof z.ZodError ? z.prettifyError(error) : "The body is not JSON" }, 400);
     console.error(error);
     return c.json({ error: error.message }, 500);
   });
   // A page needs the key to call it, whatever its origin.
-  app.use("/v1/*", cors({ origin: "*", allowHeaders: ["authorization", "content-type"], allowMethods: ["GET", "POST", "DELETE"] }));
-  const expected = Buffer.from(`Bearer ${key}`);
-  app.use("/v1/*", async (c, next) => {
-    const given = Buffer.from(c.req.header("authorization") ?? "");
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return c.json({ error: "The key is missing or wrong" }, 401);
-    return next();
-  });
+  app.use("*", cors({ origin: "*", allowHeaders: ["authorization", "content-type"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"] }));
+  const allowed = same(`Bearer ${key}`);
+  app.use("*", async (c, next) => (allowed(c.req.header("authorization") ?? "") ? next() : c.json({ error: "The key is missing or wrong" }, 401)));
+  const body = async <T>(c: Context, schema: z.ZodType<T>): Promise<T> => schema.parse(await c.req.json());
+  const name = (c: Context) => c.req.param("name")!;
+  const id = (c: Context) => c.req.param("id")!;
 
-  const folders = () => (project === undefined ? new Map<string, string>() : agentFolders(project));
-  const described = async (folder: string) => {
-    try {
-      const { name, description, model, environment, rules, version } = await loadAgent(folder);
-      return { name, folder, description, model, environment, rules, version };
-    } catch (error) {
-      if (!(error instanceof LocalError)) throw error;
-      return { name: folder.split(/[\\/]/).at(-1)!, folder, problem: error.message };
-    }
-  };
-  app.get("/v1/agents", async (c) => {
-    // `folder` asks about one agent folder anywhere on this computer.
-    const one = c.req.query("folder");
-    return c.json({ agents: await Promise.all((one ? [one] : [...folders().values()]).map(described)) });
+  app.get("/computers", (c) => c.json(computers.list()));
+  app.post("/computers", async (c) => {
+    const { name, by, environment, idleStop } = await body(c, NewComputerSchema);
+    const made = computers.make({ ...(name ? { name } : {}), ...(by ? { by } : {}), ...(environment ? { environment } : {}), ...(idleStop ? { idleStop } : {}) });
+    return c.json(computers.start(made.name), 201);
   });
-  app.get("/v1/computers/images", async (c) =>
-    c.json(images ? await images.list() : { images: [], prefetches: [] }),
-  );
-  app.post("/v1/computers/prefetch", async (c) => {
-    if (!images) throw new LocalError(400, "Image prefetch is not configured");
-    const { image } = Prefetch.parse(await c.req.json());
-    const result = await images.prefetch(image);
-    return c.json(result, result.cached ? 200 : 202);
+  app.post("/computers/:name/stop", async (c) => {
+    const { run } = computers.find(name(c));
+    // A run can't go on without its computer.
+    if (run !== undefined && ["running", "queued"].includes((await runs.get(run)).status)) await runs.stop(run);
+    return c.json(await computers.stop(name(c)));
   });
-  app.delete("/v1/computers/images", async (c) =>
-    c.json(images ? await images.clear() : { removed: 0 }),
-  );
-  app.get("/v1/sessions", (c) =>
-    c.json({ sessions: runtime.sessions().map((log) => sessionView(runtime, log)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }),
-  );
-  app.post("/v1/sessions", async (c) => {
-    const { agent, folder: given, ...input } = Create.parse(await c.req.json());
-    const folder = given ?? (agent === undefined ? undefined : folders().get(agent));
-    if (!folder) throw new LocalError(400, agent ? `No agent ${agent} in this project` : "Name the agent, or its folder");
-    return c.json(sessionView(runtime, await runtime.create({ folder, ...input })), 201);
-  });
-  const session = (c: { req: { param(name: "id"): string } }) => runtime.find(c.req.param("id"));
-  app.get("/v1/sessions/:id", (c) => c.json(sessionView(runtime, session(c))));
-  app.delete("/v1/sessions/:id", async (c) => {
-    await runtime.remove(session(c));
+  app.delete("/computers/:name", async (c) => {
+    const { run } = computers.find(name(c));
+    await (run === undefined ? computers.delete(name(c)) : runs.clear(run));
     return c.body(null, 204);
   });
-  app.post("/v1/sessions/:id/messages", async (c) => {
-    await runtime.message(session(c), Message.parse(await c.req.json()).message);
-    return c.json(sessionView(runtime, session(c)), 202);
+
+  const task = async (name: string) => ({ ...(await folders.tasks.open(name)), needs: await runs.needsOfTask(name) });
+  app.get("/tasks", async (c) => c.json(await folders.tasks.list()));
+  app.get("/tasks/:name", async (c) => c.json(await task(name(c))));
+  app.put("/tasks/:name", async (c) => {
+    folders.tasks.save(name(c), await body(c, SaveTaskSchema));
+    return c.json(await task(name(c)));
   });
-  app.post("/v1/sessions/:id/answers", async (c) => {
-    const { id, approved, always } = Answer.parse(await c.req.json());
-    await runtime.answer(session(c), id, approved, always);
-    return c.json(sessionView(runtime, session(c)), 202);
+  app.delete("/tasks/:name", (c) => (folders.tasks.delete(name(c)), c.body(null, 204)));
+
+  app.get("/runs", (c) => c.json(runs.list()));
+  app.post("/runs", async (c) => c.json(await runs.start(await body(c, StartRunSchema)), 201));
+  app.get("/runs/:id", async (c) => c.json(await runs.get(id(c))));
+  app.delete("/runs/:id", async (c) => (await runs.delete(id(c)), c.body(null, 204)));
+  app.post("/runs/:id/messages", async (c) => c.json(await runs.message(id(c), (await body(c, MessageSchema)).message)));
+  app.post("/runs/:id/answers", async (c) => {
+    const { id: effect, approved, always } = await body(c, AnswerSchema);
+    return c.json(await runs.answer(id(c), effect, approved, always));
   });
-  app.post("/v1/sessions/:id/cancel", async (c) => {
-    await runtime.cancel(session(c));
-    return c.json(sessionView(runtime, session(c)), 202);
-  });
-  /** Every event from `after` on, then each new one, as it is saved. */
-  app.get("/v1/sessions/:id/events", (c) => {
-    const log = session(c);
+  app.post("/runs/:id/stop", async (c) => c.json(await runs.stop(id(c))));
+  app.post("/runs/:id/finish", async (c) => c.json(await runs.finish(id(c), await body(c, FinishRunSchema))));
+  app.post("/runs/:id/apply", async (c) => c.json({ applied: await runs.apply(id(c)) }));
+  /** Every event after `after`, then each new one, as it is saved. */
+  app.get("/runs/:id/events", async (c) => {
+    const log = await runs.open(id(c));
     const from = Number(c.req.header("last-event-id") ?? c.req.query("after") ?? -1) + 1;
     return streamSSE(c, async (stream) => {
       const gone = new AbortController();
@@ -128,23 +100,42 @@ export function api(runtime: Runtime, files: Files, project: string | undefined,
       }
     });
   });
-  app.get("/v1/sessions/:id/files/:file", async (c) => {
-    const { artifact, bytes } = await files.open(c.req.param("file"), undefined, session(c).id);
+  app.get("/runs/:id/files/:file", async (c) => {
+    const { artifact, bytes } = await runs.file(id(c), c.req.param("file"));
     return c.body(new Uint8Array(bytes), 200, {
       "content-type": artifact.contentType,
       "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(artifact.name)}`,
       "x-content-type-options": "nosniff",
     });
   });
+
+  app.get("/images", async (c) => c.json(await images.list()));
+  app.put("/images/:name", async (c) => c.json(await images.download(name(c)), 202));
+  app.delete("/images/:name", async (c) => (await images.remove(name(c)), c.body(null, 204)));
+  app.get("/plugins", (c) => c.json(folders.plugins.list()));
+  app.get("/plugins/:name", (c) => c.json(folders.plugins.open(name(c))));
+  app.put("/plugins/:name", async (c) => c.json(folders.plugins.open(folders.plugins.save(name(c), await body(c, SavePluginSchema)))));
+  app.delete("/plugins/:name", (c) => (folders.plugins.delete(name(c)), c.body(null, 204)));
+  app.get("/host", async (c) => c.json(await host.get()));
+  app.patch("/host", async (c) => c.json(await host.change(await body(c, HostSettingsSchema))));
+  app.get("/models", async (c) => c.json(await providers.list()));
   return app;
 }
+
+/** The computer `name` for a command: a person's own, or, by its number, a run's. */
+const targetOf = ({ computers, runs }: Parts) => async (name: string): Promise<ExecTarget> => {
+  const run = /^\d+$/.test(name) ? name : computers.find(name).run?.toString();
+  if (run !== undefined) return { ...(await runs.machine(run)), place: await runs.place(run) };
+  return { machine: computers.machineOf(name), record: async (command) => (computers.did(name, command), async () => undefined) };
+};
 
 export const newKey = (): string => randomBytes(24).toString("base64url");
 
 /** Listens on 127.0.0.1 and answers the port. */
-export function listen(app: Hono, port: number): Promise<{ port: number; close(): void }> {
+export function listen(parts: Parts, key: string, port: number): Promise<{ port: number; close(): void }> {
   return new Promise((resolve, reject) => {
-    const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, (info) => resolve({ port: info.port, close: () => (server.close(), "closeAllConnections" in server && server.closeAllConnections()) }));
+    const server = serve({ fetch: api(parts, key).fetch, hostname: "127.0.0.1", port }, (info) => resolve({ port: info.port, close: () => (server.close(), "closeAllConnections" in server && server.closeAllConnections()) })) as Server;
+    serveExec(server, same(key), targetOf(parts));
     server.on("error", reject);
   });
 }

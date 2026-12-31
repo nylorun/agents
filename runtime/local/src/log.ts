@@ -6,6 +6,7 @@ import { S2, AppendInput, AppendRecord } from "@s2-dev/streamstore";
 import type { AgentManifest, ToolRule } from "@nylorun/core/contracts";
 import { applyUpdate, type McpFacts } from "@nylorun/core/harness-api";
 import type { AgentEnvironment, GitRepository } from "@nylorun/core/folder";
+import type { Resource, RunFile } from "@nylorun/core/runtime-api";
 import { sha256, type Files } from "./files.js";
 
 const BASIN = "nylorun-local";
@@ -31,6 +32,7 @@ export interface Ask {
 
 interface Effect {
   readonly requestHash: string;
+  readonly toolName?: string;
   outcome?: unknown;
   answer?: { readonly approved: boolean };
 }
@@ -53,6 +55,24 @@ export interface SessionState {
   repositories?: readonly GitRepository[];
   /** Whether its computer was made before. */
   computer: boolean;
+  /** The task it is a run of, and what the run was started with. */
+  task?: string;
+  description?: string;
+  /** Who does the work, when it isn't Nylorun's own agent. */
+  by?: string;
+  plugins?: readonly string[];
+  resources?: readonly Resource[];
+  /** The name of each resource's copy in `/workspace`. */
+  copies?: readonly string[];
+  machine?: string;
+  /** What the person's own agent said at the end. */
+  said?: string;
+  /** What it does now, in a few words. */
+  doing?: string;
+  files: RunFile[];
+  changed?: number;
+  appliedAt?: string;
+  cleared?: boolean;
   title?: string;
   inbox: { id: string; text: string }[];
   effects: Map<string, Effect>;
@@ -69,10 +89,16 @@ export interface SessionState {
   last?: { status: "completed" | "failed" | "cancelled"; error?: string; at: string };
 }
 
+/** A tool call in a few words. */
+function doingOf(tool: string, input: any): string {
+  const detail = input?.command ?? input?.path ?? input?.url;
+  return (typeof detail === "string" ? (tool === "bash" ? detail : `${tool} ${detail}`) : tool).replaceAll(/\s+/g, " ").slice(0, 160);
+}
+
 const FOLD: Record<string, (s: SessionState, e: LogEvent & { seq: number; at: string }) => unknown> = {
   "session.created": (s, { type: _type, seq: _seq, at, ...fields }) => Object.assign(s, fields, { createdAt: at }),
   "computer.started": (s) => (s.computer = true),
-  "message.user": (s, e) => ((s.title ??= String(e.text).slice(0, 120)), s.inbox.push({ id: e.id, text: e.text })),
+  "message.user": (s, e) => ((s.title ??= String(e.text).slice(0, 120)), s.inbox.push({ id: e.id, text: [e.text, e.note].filter(Boolean).join("\n\n") })),
   "message.steered": (s, e) => (s.inbox = s.inbox.filter(({ id }) => !e.ids.includes(id))),
   "turn.started": (s, e) => {
     s.inbox = s.inbox.filter(({ id }) => id !== e.message);
@@ -80,8 +106,14 @@ const FOLD: Record<string, (s: SessionState, e: LogEvent & { seq: number; at: st
     s.effects = new Map();
   },
   "turn.resumed": (s, e) => (s.turn!.checkpoint = e.checkpoint),
-  "effect.intent": (s, e) => s.effects.set(e.effectId, { requestHash: e.requestHash }),
-  "effect.outcome": (s, e) => (s.effects.get(e.effectId)!.outcome = e.outcome),
+  "effect.intent": (s, e) => s.effects.set(e.effectId, { requestHash: e.requestHash, toolName: e.toolName }),
+  "effect.outcome": (s, e) => {
+    const effect = s.effects.get(e.effectId);
+    if (effect) effect.outcome = e.outcome;
+    const shared = effect?.toolName === "share_file" ? e.outcome?.value?.output?.files : undefined;
+    for (const { fileId: id, name, contentType, size } of Array.isArray(shared) ? shared : [])
+      if (id) s.files = [...s.files.filter((file) => file.id !== id), { id, name, contentType, size }];
+  },
   "interaction.requested": (s, e) => s.asks.push({ effectId: e.effectId, toolName: e.toolName, server: e.server, tool: e.tool, input: e.input, reason: e.reason }),
   "interaction.answered": (s, e) => {
     s.asks = s.asks.filter(({ effectId }) => effectId !== e.effectId);
@@ -89,7 +121,14 @@ const FOLD: Record<string, (s: SessionState, e: LogEvent & { seq: number; at: st
     if (e.rule) s.rules = [...(s.rules ?? []), e.rule];
   },
   // An approval is used once: a call it let run is not run again after a restart.
-  "tool.started": (s, e) => (s.effects.get(e.effectId)!.answer = undefined),
+  "tool.started": (s, e) => {
+    s.effects.get(e.effectId)!.answer = undefined;
+    s.doing = doingOf(e.toolName, e.input);
+  },
+  "agent.message": (s, e) => (s.said = e.text),
+  "changes.saved": (s, e) => (s.changed = e.files),
+  "changes.applied": (s, e) => (s.appliedAt = e.at),
+  "computer.deleted": (s) => (s.cleared = true),
   "session.mcp": (s, e) => (s.mcp = e.mcp),
   "transcript.updated": (s, e) => {
     const base = e.update.keep > s.transcript.length ? (s.dropped ?? s.transcript) : s.transcript;
@@ -110,12 +149,13 @@ const FOLD: Record<string, (s: SessionState, e: LogEvent & { seq: number; at: st
   },
 };
 
-export async function openStore(url: string, key: string, files: Files) {
+/** `ended` hears of each turn's end, once it is recorded. */
+export async function openStore(url: string, key: string, files: Files, ended: (log: SessionLog) => void = () => undefined) {
   const s2 = new S2({ accessToken: key, endpoints: { account: url, basin: url } });
   await s2.basins.ensure({ basin: BASIN, config: { createStreamOnAppend: true, defaultStreamConfig: { retentionPolicy: { infinite: {} } } } });
   const basin = s2.basin(BASIN);
   return {
-    session: (id: string) => new SessionLog(id, basin.stream(PREFIX + id), files),
+    session: (id: string) => new SessionLog(id, basin.stream(PREFIX + id), files, ended),
     remove: (id: string) => basin.streams.delete({ stream: PREFIX + id }),
     async ids(): Promise<string[]> {
       const ids: string[] = [];
@@ -127,7 +167,7 @@ export async function openStore(url: string, key: string, files: Files) {
 export type Store = Awaited<ReturnType<typeof openStore>>;
 
 export class SessionLog {
-  readonly state = { inbox: [], effects: new Map(), asks: [], transcript: [], cursor: -1, computer: false, ports: [] } as unknown as SessionState;
+  readonly state = { inbox: [], effects: new Map(), asks: [], transcript: [], cursor: -1, computer: false, ports: [], files: [] } as unknown as SessionState;
   #next = 0;
   #writes: Promise<unknown> = Promise.resolve();
 
@@ -135,6 +175,7 @@ export class SessionLog {
     readonly id: string,
     private readonly stream: ReturnType<ReturnType<S2["basin"]>["stream"]>,
     private readonly files: Files,
+    private readonly ended: (log: SessionLog) => void = () => undefined,
   ) {}
 
   #apply(seq: number, event: LogEvent) {
@@ -175,6 +216,7 @@ export class SessionLog {
       }
       await this.stream.append(AppendInput.create(bodies.map((body) => AppendRecord.string({ body })), { matchSeqNum: this.#next }));
       for (const event of stamped) this.#apply(this.#next, event);
+      if (stamped.some(({ type }) => type === "turn.completed" || type === "turn.failed")) this.ended(this);
       return this.#next - 1;
     });
     this.#writes = write.catch(() => undefined);
@@ -192,4 +234,11 @@ export class SessionLog {
       yield { seq: seqNum, event };
     }
   }
+}
+
+/** The last answer the agent gave: its text, or as JSON what its output schema asks for. */
+export function answerOf(log: SessionLog): string | undefined {
+  const last = log.state.transcript.findLast((entry) => entry.kind === "candidate");
+  const words = last?.candidate.output.flatMap((part: { type: string; text?: string; value?: unknown }) => (part.type === "text" ? [part.text!] : part.type === "json" ? [JSON.stringify(part.value)] : []));
+  return words?.length ? words.join("") : undefined;
 }

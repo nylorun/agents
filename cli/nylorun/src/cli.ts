@@ -1,10 +1,23 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CliError, HelpRequest } from "./errors.js";
 import { usageError, type Terminal } from "./flags.js";
 
 const usage = `nylorun <command>
 
+Work on computers of their own, with your own agent or Nylorun's:
+  guide                               what an agent needs to know to use the commands below
+  tasks                               the tasks here; create, link or delete one
+  run <task> [--add <folder>]         start a task on a fresh computer
+  exec <run | computer> -- <command>  run a command on a computer, or open a terminal
+  finish <run> --result <text>        end a run you did, with what came out
+  runs                                every run and what came out; stop or delete one
+  computers                           the computers here; create, stop or delete one
+  copy <from> <to>                    copy files to a computer (<computer>:<path>) or from it
+  serve                               run Nylorun here without the desktop app
+
+Write agents and tasks as folders:
   init <path> [--description <text>] [--example]
                                       write <path>/AGENT.md, a new agent folder named after the
                                       path's last segment; --example adds an MCP server in
@@ -13,9 +26,7 @@ const usage = `nylorun <command>
                                       compile each agent folder and print every problem by file,
                                       line and column; --fix makes the edits the fixable ones
                                       name; --explain prints the tools and text each feature adds
-  run <agent folder> <instruction>    run an agent once and print its answer; its computer is a
-                                      small virtual machine
-  serve [<project>]                   run a project's agents behind an HTTP API on 127.0.0.1
+  run <agent folder> <instruction>    run an agent once and print its answer
   migrate folder <dir> --to 2|3|4|plugin
                                       move an agent folder to a newer format
 
@@ -28,6 +39,13 @@ function refuseNativeWindows(): void {
       "Nylorun does not run on native Windows. Use WSL2: install Node 24 inside your WSL distribution and run nylorun there (https://learn.microsoft.com/windows/wsl/install).",
       1,
     );
+}
+
+/** Whether `nylorun run` was given an agent folder, and not the name of a task. */
+function isFolderRun(args: string[]): boolean {
+  const [folder] = args;
+  if (folder === undefined || folder.startsWith("-")) return false;
+  return /[\\/]/.test(folder) || (args.length > 1 && !args.some((arg) => arg === "--add" || arg === "--by") && existsSync(join(folder, "AGENT.md")));
 }
 
 async function main(): Promise<number> {
@@ -50,8 +68,18 @@ async function main(): Promise<number> {
       return (await import("./folder.js")).checkCommand(terminal, args);
     case "migrate":
       return (await import("./migrate.js")).migrateCommand(terminal, args);
+    case "guide":
+    case "tasks":
+    case "exec":
+    case "finish":
+    case "runs":
+    case "computers":
+    case "copy":
+      return (await import("./commands.js")).commands[command]!(terminal, args);
     case "run":
     case "serve": {
+      // One word is a task of the Runtime that runs here; a folder and an instruction are one run without it.
+      if (command === "run" && !isFolderRun(args)) return (await import("./commands.js")).commands.run!(terminal, args);
       refuseNativeWindows();
       // The local Runtime, bundled beside this file (runtime/local).
       const bundle = new URL("./local/index.js", import.meta.url).href;

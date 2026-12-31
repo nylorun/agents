@@ -1,20 +1,23 @@
 /** `nylorun run` and `nylorun serve`: an agent folder on this computer, with nothing else to install. */
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
 import { text as readAll } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
-import { openComputer, openComputerImages, useMachines } from "./computer.js";
+import { openComputer, useMachines } from "./computer.js";
 import { openFiles } from "./files.js";
-import { answerOf, api, listen, newKey } from "./http.js";
+import { listen, newKey } from "./http.js";
+import { referenceOf } from "./images.js";
 import { lentComputer } from "./lent.js";
 import { logProgram, startLog } from "./log-program.js";
-import { openStore, type LogEvent, type SessionLog } from "./log.js";
+import { answerOf, openStore, type LogEvent, type SessionLog } from "./log.js";
 import { MACHINES_VERSION } from "./machines-version.js";
+import { openLocal } from "./open.js";
 import { startRuntime, type RuntimeOptions } from "./runtime.js";
-import { homeOf, readKeys, readSettings } from "./settings.js";
+import { SecretsSchema, handOver, homeOf, readKeys, readSettings, writeWhole } from "./settings.js";
 
 export const RUN_USAGE = `Usage: nylorun run <agent folder> <instruction | -> [options]
 
@@ -31,16 +34,21 @@ the instruction from standard input.
   --computer stdio             use the caller's computer: each call is a JSON line on standard output
                                and its answer one on standard input; --workspace is a path in it`;
 
-export const SERVE_USAGE = `Usage: nylorun serve [<project>] [options]
+export const SERVE_USAGE = `Usage: nylorun serve [options]
 
-Runs the agents of a project folder on this computer behind an HTTP API on 127.0.0.1, and goes on
-with the sessions it had. Prints one JSON line when ready, with the port and the key callers send
-(NYLORUN_SERVE_KEY, else a new one).
+Runs Nylorun on this computer without the desktop app: its computers, tasks and runs, behind an
+HTTP API on 127.0.0.1. The other commands find it by themselves. It goes on with the runs it had.
+Prints one JSON line when ready, with the port and the key callers send (NYLORUN_SERVE_KEY, else a
+new one).
 
   --port <n>                   the port (default: a free one)
-  --env-file <file>            read keys from this file too (default: the project's .env)
-  --data <folder>              keep the sessions here (default: ~/.nylorun/local)
-  --exit-with-stdin            stop when standard input closes`;
+  --env-file <file>            read keys and secrets from this file too (default: ./.env)
+  --exit-with-stdin            stop when standard input closes. Each of its lines is the secrets as
+                               JSON, {"NAME":{"value":"...","hosts":["..."]}}: the first before
+                               anything runs, and another whenever they change`;
+
+/** The release of the nylorun package this is bundled into. */
+const VERSION = process.env.NYLORUN_VERSION ?? "0.0.0";
 
 /** A command written wrong: printed as it is, and exits 2. */
 class UsageError extends Error {}
@@ -111,7 +119,7 @@ function hold(data: string): () => void {
         } catch (gone) {
           alive = (gone as NodeJS.ErrnoException).code === "EPERM";
         }
-      if (alive) throw new Error(`Another nylorun (process ${pid}) uses ${data}. Stop it, or name another folder with --data`);
+      if (alive) throw new Error(`Another nylorun (process ${pid}) uses ${data}. Quit the Nylorun app or stop that process first`);
       rmSync(path, { force: true });
     }
 }
@@ -133,7 +141,7 @@ async function open({ data, envFiles, approvals, computer, say }: OpenOptions) {
   try {
     const log = await startLog(await logProgram(home, say), join(data, "log"));
     const files = await openFiles(join(data, "files"), settings.fileBytes);
-    const machineOf = (id: string) => `nylorun-${id}`;
+    const made = new Set<string>();
     const runtime = await startRuntime({
       store: await openStore(log.url, log.key, files),
       files,
@@ -143,21 +151,19 @@ async function open({ data, envFiles, approvals, computer, say }: OpenOptions) {
       approvals,
       computer:
         computer ??
-        (({ id, state, report }) =>
-          openComputer(machines, { name: machineOf(id), agent: state.agent, session: id, repositories: state.repositories, environment: state.environment, folder: state.workspace, ports: state.ports, known: state.computer, keys, settings, report })),
-      async removeComputer(id) {
-        if (!computer) await (await machines()).Sandbox.remove(machineOf(id)).catch(() => undefined);
-      },
+        (({ id, state, report }) => {
+          const name = `nylorun-${id}`;
+          made.add(name);
+          const { image, ...environment } = state.environment;
+          return openComputer(machines, { name, agent: state.agent, session: id, repositories: state.repositories, environment: { image: referenceOf(image ?? settings.defaultImage), ...environment }, folder: state.workspace, ports: state.ports, known: state.computer, keys, settings, report });
+        }),
     });
-    const images = openComputerImages(machines, home);
     return {
       runtime,
-      files,
-      images,
-      /** The log program ended by itself: nothing more can be saved. */
-      lost: log.ended,
       async close() {
         await runtime.stop();
+        // Its files are in the workspace; nothing starts this machine again.
+        for (const name of made) await (await machines()).Sandbox.remove(name).catch(() => undefined);
         await log.stop();
         release();
       },
@@ -225,7 +231,7 @@ async function run(args: string[]): Promise<number> {
   if (lent && !values.workspace?.startsWith("/")) throw new UsageError("--computer needs --workspace, the absolute path to work in");
   if (lent && given === "-") throw new UsageError("--computer answers on standard input, so the instruction is an argument");
   const message = given === "-" ? await readAll(process.stdin) : given;
-  const data = resolve(values.data ?? join(homeOf(), "runs", randomUUID()));
+  const data = resolve(values.data ?? join(homeOf(), "once", randomUUID()));
   const opened = await open({
     data,
     envFiles: [...(values["env-file"] ?? []), join(folder, ".env"), ".env"],
@@ -256,12 +262,11 @@ async function run(args: string[]): Promise<number> {
   }
 }
 
-async function serveProject(args: string[]): Promise<number> {
+async function serve(args: string[]): Promise<number> {
   const { values, positionals } = parse(
     args,
     {
       port: { type: "string" },
-      data: { type: "string" },
       "env-file": { type: "string", multiple: true },
       "exit-with-stdin": { type: "boolean" },
       help: { type: "boolean", short: "h" },
@@ -269,30 +274,55 @@ async function serveProject(args: string[]): Promise<number> {
     SERVE_USAGE,
   );
   if (values.help) return console.log(SERVE_USAGE), 0;
-  if (positionals.length > 1) throw new UsageError(SERVE_USAGE);
-  const project = positionals[0] ?? (values["exit-with-stdin"] ? undefined : ".");
+  if (positionals.length > 0) throw new UsageError(SERVE_USAGE);
   const key = process.env.NYLORUN_SERVE_KEY ?? newKey();
   if (key.length < 24) throw new UsageError("NYLORUN_SERVE_KEY needs at least 24 characters");
-  const opened = await open({
-    data: resolve(values.data ?? join(homeOf(), "local")),
-    envFiles: [...(values["env-file"] ?? []), ...(project === undefined ? [] : [join(project, ".env")])],
-    approvals: "ask",
-    say: (line) => console.error(line),
-  });
-  const server = await listen(api(opened.runtime, opened.files, project, key, opened.images), portOf(values.port ?? "0"));
-  process.stdout.write(`${JSON.stringify({ ready: true, port: server.port, ...(process.env.NYLORUN_SERVE_KEY ? {} : { key }) })}\n`);
-  const code = await new Promise<number>((done) => {
-    process.once("SIGINT", () => done(0)).once("SIGTERM", () => done(0));
-    if (values["exit-with-stdin"]) process.stdin.on("end", () => done(0)).resume();
-    void opened.lost.then(
-      () => (console.error("The event log stopped"), done(1)),
-      () => done(1),
+  const say = (line: string) => console.error(line);
+  const home = homeOf();
+  const settings = readSettings(home);
+  // The app holds the secrets: this process gets no others, and none stay in its environment.
+  const keys = values["exit-with-stdin"] ? {} : readKeys([...(values["env-file"] ?? []), ".env"]);
+  let over: Promise<unknown> = new Promise(() => undefined);
+  if (values["exit-with-stdin"]) {
+    const lines = createInterface({ input: process.stdin });
+    over = new Promise((done) => lines.once("close", () => done(undefined)));
+    const first = new Promise<void>((done) =>
+      lines.on("line", (line) => {
+        try {
+          handOver(SecretsSchema.parse(JSON.parse(line)), keys, settings);
+        } catch {
+          // The line holds secrets, so it isn't repeated.
+          say("A line of secrets on standard input could not be read");
+        }
+        done();
+      }),
     );
-  });
-  server.close();
-  await opened.close();
-  return code;
+    await Promise.race([first, over]);
+  }
+  const release = hold(home);
+  const address = join(home, "runtime.json");
+  try {
+    const local = await openLocal({ home, version: VERSION, keys, settings, program: await logProgram(home, say), load: useMachines(home, machinesFrom(home, say)) });
+    const server = await listen(local, key, portOf(values.port ?? "0"));
+    writeWhole(address, JSON.stringify({ url: `http://127.0.0.1:${server.port}`, key, pid: process.pid, version: VERSION }));
+    process.stdout.write(`${JSON.stringify({ ready: true, port: server.port, ...(process.env.NYLORUN_SERVE_KEY ? {} : { key }) })}\n`);
+    const code = await new Promise<number>((done) => {
+      process.once("SIGINT", () => done(0)).once("SIGTERM", () => done(0));
+      void over.then(() => done(0));
+      void local.lost.then(
+        () => (say("The event log stopped"), done(1)),
+        () => done(1),
+      );
+    });
+    rmSync(address, { force: true });
+    server.close();
+    await local.close();
+    return code;
+  } finally {
+    rmSync(address, { force: true });
+    release();
+  }
 }
 
 export const runCommand = guarded(run);
-export const serveCommand = guarded(serveProject);
+export const serveCommand = guarded(serve);

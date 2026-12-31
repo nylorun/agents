@@ -6,7 +6,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { listing, type Computer } from "../src/computer.js";
+import { ComputerError, listing, type Computer, type ComputerOptions, type Machine } from "../src/computer.js";
 
 export type Reply = string | { tool: string; input: unknown };
 export interface ModelRequest {
@@ -92,5 +92,72 @@ export function folderComputer(workspace: string): Computer {
       return found.exitCode === 0 ? listing(found.stdout, max) : undefined;
     },
     stop: async () => undefined,
+  };
+}
+
+/** A computer whose `/workspace` is a folder of this machine: started, stopped and queued as a virtual one is. */
+export function folderMachine({ folder = mkdtempSync(join(tmpdir(), "nylorun-own-")), place, report, stopped, idleMs = 60_000, known }: ComputerOptions): Machine {
+  const own = folderComputer("/workspace");
+  const here = (text: string) => text.replaceAll("/workspace", folder);
+  const running = new Set<ReturnType<typeof spawn>>();
+  let on: Promise<void> | undefined;
+  let mine: ReturnType<NonNullable<typeof place>> | undefined;
+  let was = known;
+  let timer: NodeJS.Timeout | undefined;
+  const stop = async () => {
+    clearTimeout(timer);
+    if (!on) return;
+    [on, was] = [undefined, true];
+    for (const child of running) child.kill("SIGKILL");
+    mine?.leave();
+    stopped?.();
+  };
+  const start = () => {
+    clearTimeout(timer);
+    return (on ??= (async () => {
+      mine = place?.();
+      await mine?.ready;
+      if (!on) throw new ComputerError("It was stopped before its turn came");
+      report({ type: "computer.started", startedMs: 1, setupMs: 0 });
+    })().catch((error) => ((on = undefined), Promise.reject(error))));
+  };
+  return {
+    ...own,
+    exec: async (request, signal) => (await start(), own.exec({ ...request, command: here(request.command), cwd: here(request.cwd) }, signal)),
+    readBytes: async (path, max) => (await start(), own.readBytes(join(folder, here(path).replace(folder, "")), max)),
+    writeFile: async (path, content) => (await start(), own.writeFile(join(folder, here(path).replace(folder, "")), content)),
+    async start() {
+      await start();
+      const restarted = was;
+      was = false;
+      return { restarted };
+    },
+    async spawn([program, ...args], { cwd = "/workspace" }) {
+      await start();
+      const child = spawn(program!, args.map(here), { cwd: here(cwd) });
+      running.add(child);
+      const events: unknown[] = [];
+      let wake: () => void = () => undefined;
+      const add = (event: unknown) => (events.push(event), wake());
+      child.stdout.on("data", (data) => add({ kind: "stdout", data }));
+      child.stderr.on("data", (data) => add({ kind: "stderr", data }));
+      child.on("error", (error) => (add({ kind: "stderr", data: Buffer.from(error.message) }), add({ kind: "exited", code: 127 })));
+      child.on("close", (code) => (running.delete(child), add({ kind: "exited", code: code ?? 137 })));
+      return {
+        async recv() {
+          while (events.length === 0) await new Promise<void>((next) => (wake = next));
+          return events.shift() ?? null;
+        },
+        takeStdin: async () => ({ write: (data: Buffer) => new Promise<void>((next) => child.stdin.write(data, () => next())), close: async () => void child.stdin.end() }),
+        kill: async () => void child.kill("SIGKILL"),
+        resize: async () => undefined,
+      } as never;
+    },
+    hold: () => clearTimeout(timer),
+    idle(ms = idleMs) {
+      clearTimeout(timer);
+      if (on) timer = setTimeout(() => void stop(), ms).unref();
+    },
+    stop,
   };
 }
