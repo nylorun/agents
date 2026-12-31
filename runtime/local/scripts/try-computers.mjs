@@ -4,11 +4,12 @@
  * `NYLORUN_LOCAL_HOME=<an empty folder> node runtime/local/scripts/try-computers.mjs`. It downloads the
  * base image there and deletes the runs, computers and image it made.
  */
-import { spawn, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { runtimeClient } from "@nylorun/core/runtime-api";
 
 const bin = join(import.meta.dirname, "../../../cli/nylorun/dist/cli.js");
@@ -37,20 +38,23 @@ server.stdin.write(`${JSON.stringify(secrets)}\n`);
 await new Promise((r) => server.stdout.once("data", r));
 say("the Runtime is ready");
 const client = runtimeClient(() => JSON.parse(readFileSync(join(home, "runtime.json"), "utf8")));
-const cli = (...args) => {
+const cli = async (...args) => {
   const at = performance.now();
   try {
-    const out = execFileSync(process.execPath, [bin, ...args], { encoding: "utf8", env: { ...process.env, CODEX_THREAD_ID: "t" }, stdio: ["ignore", "pipe", "pipe"], timeout: 300_000 });
-    say(`nylorun ${args.join(" ")} (${Math.round(performance.now() - at)} ms):`, out.trim().split("\n").slice(0, 6).join(" | "));
-    return out;
-  } catch (e) { say(`nylorun ${args.join(" ")} FAILED ${e.status}:`, String(e.stdout), String(e.stderr)); return ""; }
+    const ran = promisify(execFile)(process.execPath, [bin, ...args], { env: { ...process.env, CODEX_THREAD_ID: "t" }, timeout: 300_000, maxBuffer: 1e8 });
+    ran.child.stdin.end();
+    const { stdout } = await ran;
+    say(`nylorun ${args.join(" ")} (${Math.round(performance.now() - at)} ms):`, stdout.trim().split("\n").slice(0, 6).join(" | "));
+    return stdout;
+  } catch (e) { say(`nylorun ${args.join(" ")} FAILED ${e.code}:`, String(e.stdout), String(e.stderr)); return ""; }
 };
 const step = async (name, work) => { try { const said = await work(); say("OK  ", name, said === undefined ? "" : typeof said === "string" ? said : JSON.stringify(said)); } catch (e) { say("FAIL", name, e.stack ?? e); } };
 const status = async (name) => (await client.computers()).find((c) => c.name === name)?.status;
 const until = async (done, ms = 120_000) => { for (const at = Date.now(); Date.now() - at < ms; await wait(100)) if (await done()) return; throw new Error("too long"); };
 
+const files = mkdtempSync(join(tmpdir(), "nrt3-"));
 try {
-  const shop = join(mkdtempSync(join(tmpdir(), "nrt3-")), "shop");
+  const shop = join(files, "shop");
   mkdirSync(shop); writeFileSync(join(shop, "a.txt"), "one\n"); writeFileSync(join(shop, ".env"), "K=1");
   execFileSync("sh", ["-c", "git init -q && git add a.txt && git -c user.name=t -c user.email=t@example.com commit -qm first"], { cwd: shop });
 
@@ -61,13 +65,13 @@ try {
     return [...shown].join(", ");
   });
   await step("images, twice, for the update check", async () => { await client.images(); await wait(3000); return (await client.images()).map((i) => [i.name, i.status, i.bytes]); });
-  cli("computers", "create", "one", "--image", "base");
-  cli("exec", "one", "--", "sh", "-c", "uname -a; id -un; pwd; node --version; touch kept; exit 0");
-  cli("copy", shop, "one:");
-  cli("exec", "one", "--", "sh", "-c", "ls -A; cat a.txt; git log --oneline");
-  cli("exec", "one", "--", "curl", "-sS", "-m", "15", "-o", "/dev/null", "-w", "%{http_code}", "https://example.com");
-  cli("computers", "stop", "one");
-  cli("exec", "one", "--", "ls", "-A");
+  await cli("computers", "create", "one", "--image", "base");
+  await cli("exec", "one", "--", "sh", "-c", "uname -a; id -un; pwd; node --version; touch kept; exit 0");
+  await cli("copy", shop, "one:");
+  await cli("exec", "one", "--", "sh", "-c", "ls -A; cat a.txt; git log --oneline");
+  await cli("exec", "one", "--", "curl", "-sS", "-m", "15", "-o", "/dev/null", "-w", "%{http_code}", "https://example.com");
+  await cli("computers", "stop", "one");
+  await cli("exec", "one", "--", "ls", "-A");
   await step("a terminal", async () => {
     const socket = await client.exec("one", { command: ["bash", "-l"], screen: { rows: 30, cols: 100 } });
     let out = "";
@@ -84,23 +88,24 @@ try {
   await step("many bytes through a command", async () => {
     execFileSync("sh", ["-c", `head -c 60000000 /dev/urandom > ${join(shop, "../big")}`]);
     const at = performance.now();
-    cli("copy", join(shop, "../big"), "one:big");
-    const [here, there] = [execFileSync("shasum", ["-a", "256", join(shop, "../big")], { encoding: "utf8" }).slice(0, 64), cli("exec", "one", "--", "sha256sum", "big").slice(0, 64)];
+    await cli("copy", join(shop, "../big"), "one:big");
+    const [here, there] = [execFileSync("shasum", ["-a", "256", join(shop, "../big")], { encoding: "utf8" }).slice(0, 64), (await cli("exec", "one", "--", "sha256sum", "big")).slice(0, 64)];
     if (here !== there) throw new Error(`${here} ${there}`);
     return `${Math.round(performance.now() - at)} ms for 60 MB`;
   });
   await step("a secret goes only to its site", async () => {
     await client.saveTask("secret", { files: { "AGENT.md": "---\nname: secret\ndescription: Uses a secret\n---\nUse it.\n", "environment.json": JSON.stringify({ image: "base", network: { access: "limited", allowedHosts: ["example.com"] }, credentials: [{ name: "TEST_KEY", hosts: ["httpbin.org"] }] }) } });
     const run = await client.startRun({ task: "secret", by: "Codex" });
-    cli("exec", String(run.id), "--", "sh", "-c", 'echo "$TEST_KEY"; curl -sS -m 20 https://httpbin.org/headers -H "x-test: $TEST_KEY"; curl -sS -m 10 -o /dev/null -w "%{http_code}" https://example.com; curl -sS -m 10 https://github.com || echo blocked');
+    const out = await cli("exec", String(run.id), "--", "sh", "-c", 'echo "$TEST_KEY"; curl -sS -m 20 https://httpbin.org/headers -H "x-test: $TEST_KEY"; curl -sS -m 10 -o /dev/null -w "%{http_code}" https://example.com; curl -sS -m 10 https://github.com || echo blocked');
     await client.finishRun(run.id, { result: "Done" });
+    if (out.split("\n")[0].includes("the-real-value") || !/"X-Test": "the-real-value"/i.test(out) || !out.includes("200") || !out.includes("blocked")) throw new Error(out);
   });
-  cli("tasks", "create", "demo", "--image", "base");
+  await cli("tasks", "create", "demo", "--image", "base");
   await step("a run by another agent", async () => {
-    cli("run", "demo", "--add", shop, "--by", "Codex");
+    await cli("run", "demo", "--add", shop, "--by", "Codex");
     const { id } = (await client.runs())[0];
-    cli("exec", String(id), "--", "sh", "-c", "pwd; cat a.txt; ls -A; echo three >> a.txt; echo hi > /workspace/report.txt; ls -A /workspace/.task");
-    cli("finish", String(id), "--result", "Added three", "--file", "/workspace/report.txt");
+    await cli("exec", String(id), "--", "sh", "-c", "pwd; cat a.txt; ls -A; echo three >> a.txt; echo hi > /workspace/report.txt; ls -A /workspace/.task");
+    await cli("finish", String(id), "--result", "Added three", "--file", "/workspace/report.txt");
     await until(async () => (await client.run(id)).changed !== undefined);
     return { ...(await client.run(id)), environment: undefined, applied: await client.applyRun(id), now: readFileSync(join(shop, "a.txt"), "utf8") };
   });
@@ -113,11 +118,11 @@ try {
   });
   await step("four computers of 4 GB with three places", async () => {
     await client.changeHost({ computersAtOnce: 3 });
-    await client.stopComputer("one");
+    for (const { name } of await client.computers()) await client.stopComputer(name);
     const runs = [];
     for (let n = 0; n < 4; n += 1) runs.push(await client.startRun({ task: "demo", by: "Codex" }));
     await until(async () => (await client.computers()).filter((c) => c.status === "running").length === 3);
-    for (const { id } of runs.slice(0, 3)) cli("exec", String(id), "--", "sh", "-c", "free -m | sed -n 2p; head -c 1500000000 /dev/zero | tail -c 1 | wc -c");
+    for (const { id } of runs.slice(0, 3)) await cli("exec", String(id), "--", "sh", "-c", "free -m | sed -n 2p; head -c 1500000000 /dev/zero | tail -c 1 | wc -c");
     const last = await client.run(runs[3].id);
     await client.finishRun(runs[0].id, { result: "x" });
     await until(async () => (await client.run(runs[3].id)).status === "running" && (await status(runs[3].computer)) === "running");
@@ -128,13 +133,13 @@ try {
     await client.createComputer({ name: "short", environment: { image: "base" }, idleStop: 5 });
     await until(async () => (await status("short")) === "running");
     const at = performance.now();
-    cli("exec", "short", "--", "sleep", "8");
+    await cli("exec", "short", "--", "sleep", "8");
     if ((await status("short")) !== "running") throw new Error("it stopped while a command ran");
     await until(async () => (await status("short")) === "stopped");
     return `${Math.round((performance.now() - at) / 1000)} s after it began an 8 s command, with 5 s idle`;
   });
   await step("this Mac", async () => (await client.host()));
-  cli("runs"); cli("computers");
+  await cli("runs"); await cli("computers");
   await step("delete everything", async () => {
     for (const { id } of await client.runs()) await client.deleteRun(id);
     for (const { name } of await client.computers()) await client.deleteComputer(name);
@@ -145,4 +150,5 @@ try {
   server.stdin.end();
   await new Promise((r) => server.once("exit", (code) => (say("the Runtime stopped", code, existsSync(join(home, "runtime.json"))), r())));
   model.close();
+  rmSync(files, { recursive: true });
 }
