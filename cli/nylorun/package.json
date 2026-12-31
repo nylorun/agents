@@ -1,6 +1,6 @@
 {
   "name": "nylorun",
-  "version": "0.48.1-beta",
+  "version": "0.48.2-beta",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Write, check and run Nylorun agents on your own computer.",

@@ -1,5 +1,12 @@
 # nylorun
 
+## 0.48.2-beta
+
+### Patch Changes
+
+- 82289b8: Runs start when `~/.nylorun`, or a folder above it, is a link, such as after a move to another disk. A computer that your own agent makes stops after 10 minutes without use, as its runs do, not after 1.
+- 64b1ac7: `nylorun exec <computer>` opens a terminal where the size of the screen isn't known.
+
 ## 0.48.1-beta
 
 ### Patch Changes

@@ -93,7 +93,7 @@ a call that matches an `ask` rule, or runs it with `--allow-destructive`. A serv
 | `cpus`, `memory` | `2`, `4GiB` | The size of a computer that names none |
 | `computersAtOnce` | By memory: 3 with 16 GB | Computers that run at once. The others wait in a queue |
 | `idleStopMs` | 1 minute | When an unused computer stops. Its files stay, and the next command starts it again |
-| `agentIdleStopMs` | 10 minutes | The same for a run your own agent does, which thinks between commands |
+| `agentIdleStopMs` | 10 minutes | The same for the computer of a run your own agent does, or of one it makes: it thinks between commands |
 | `keepDays` | `7` | Days until the computer of an ended run is deleted. Its result, files and changes stay |
 | `freeBytes` | 5 GiB | With less free space than this, new computers wait |
 | `defaultModel` | | The model of an agent that names none |
