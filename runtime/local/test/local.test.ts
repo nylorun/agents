@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { zipSync } from "fflate";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runtimeClient, type Run } from "@nylorun/core/runtime-api";
 import { commands } from "../../../cli/nylorun/src/commands.js";
 import { copy, execute } from "../../../cli/nylorun/src/exec.js";
 import { listen } from "../src/http.js";
+import { SessionLog } from "../src/log.js";
 import { openLocal } from "../src/open.js";
 import { SettingsSchema, type Settings } from "../src/settings.js";
 import { folderMachine, folderOf, scriptedModel, type ModelRequest, type Reply } from "./fixtures.js";
@@ -18,6 +19,7 @@ const AGENT = "---\nname: fixer\ndescription: Fix what is asked\nmodel: custom/s
 const PLUGIN = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const closing: (() => unknown)[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const close of closing.splice(0).reverse()) await close();
 });
 
@@ -123,6 +125,19 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("computers, tasks and runs", (
     await expect(client.sendMessage(id, "x")).rejects.toThrow("Codex");
     // Its computer can still be used, and says it had stopped.
     expect(await exec(id, ["true"])).toMatchObject({ code: 0, notes: [expect.stringContaining("started again")] });
+  });
+
+  it("records the first command of a person's own agent, however soon it comes", async () => {
+    const append = SessionLog.prototype.append;
+    // The turn's own record comes late, as on a busy computer.
+    vi.spyOn(SessionLog.prototype, "append").mockImplementation(async function (this: SessionLog, ...events) {
+      if (events[0]!.type === "turn.started") await new Promise((next) => setTimeout(next, 200));
+      return append.apply(this, events);
+    });
+    const { client, exec } = await open();
+    const { id } = await client.startRun({ task: "fix", by: "Codex" });
+    await exec(id, ["echo", "first"]);
+    expect((await client.run(id)).doing).toBe("echo first");
   });
 
   it("says what a task needs before it runs, and starts nothing", async () => {
