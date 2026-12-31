@@ -306,11 +306,13 @@ async function serve(args: string[]): Promise<number> {
     const server = await listen(local, key, portOf(values.port ?? "0"));
     writeWhole(address, JSON.stringify({ url: `http://127.0.0.1:${server.port}`, key, pid: process.pid, version: VERSION }));
     process.stdout.write(`${JSON.stringify({ ready: true, port: server.port, ...(process.env.NYLORUN_SERVE_KEY ? {} : { key }) })}\n`);
-    const code = await new Promise<number>((done) => {
+    let ending = false;
+    const code = await new Promise<number>((end) => {
+      const done = (code: number) => ((ending = true), end(code));
       process.once("SIGINT", () => done(0)).once("SIGTERM", () => done(0));
       void over.then(() => done(0));
       void local.lost.then(
-        () => (say("The event log stopped"), done(1)),
+        () => ending || (say("The event log stopped"), done(1)),
         () => done(1),
       );
     });
