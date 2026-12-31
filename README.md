@@ -2,10 +2,10 @@
 
 # Nylorun
 
-## Fast, autonomous agents.
+## Run agents faster. On a fleet of bespoke computers.
 
-Write an agent as a folder of files. Every session gets its own computer.<br>
-On your laptop, it is ready in about a second. When you need more, scale in the cloud.
+Give Claude Code, Codex or your own agent a fresh computer for each task.<br>
+Several work at once on your laptop, away from your files. Each is ready in about a second.
 
 [![CI](https://github.com/nylorun/agents/actions/workflows/ci.yml/badge.svg)](https://github.com/nylorun/agents/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/nylorun/beta?label=nylorun&color=0b0b0b)](https://www.npmjs.com/package/nylorun)
@@ -26,27 +26,54 @@ share, and its commands see a placeholder in place of each key.
 
 ## Quickstart
 
-You need Node.js 24, a model provider's key, and a Mac with an Apple chip or Linux with KVM. There is no
-Docker to install and no account to make.
+You need Node.js 24, and a Mac with an Apple chip or Linux with KVM. There is no Docker to install and no
+account to make. On a Mac, the Nylorun app has the same and shows it.
 
-Run this in a repository of yours:
+```sh
+npm install --global nylorun@beta
+nylorun serve
+```
+
+Leave that open, and tell the agent you already use:
+
+```text
+Use Nylorun when work needs its own computer, away from my files. You can create and manage computers,
+tasks and runs with the nylorun command. Run nylorun guide to learn how.
+```
+
+It then writes a task, starts a run on a fresh computer with a copy of your folder, works there and tells
+you what came out. Or do it yourself:
+
+```sh
+nylorun tasks create test-checkout          # what to do, and the computer it needs
+nylorun run test-checkout --add .           # a fresh computer, with a copy of this folder
+nylorun exec 1 -- npm test
+nylorun finish 1 --result "All tests pass"
+```
+
+[Computers, tasks and runs](./docs/run/tasks.md) has the rest. The first computer downloads about
+260 MB, once.
+
+### With Nylorun's own agent
+
+With a model provider's key, Nylorun's own agent does the work. In a repository of yours:
 
 ```sh
 npx nylorun@beta init reviewer --description "Finds the riskiest code in a repository"
 export ANTHROPIC_API_KEY=...
-npx nylorun@beta run reviewer "Which file here most needs a test? Say why." \
+npx nylorun@beta run ./reviewer "Which file here most needs a test? Say why." \
   --workspace . --model anthropic/claude-sonnet-5-5
 ```
 
-The first run downloads about 260 MB, once. `--workspace .` shares this folder with the agent, which can
-change the files in it; leave it out and the agent gets a new, empty one.
+`--workspace .` shares this folder with the agent, which can change the files in it; leave it out and the
+agent gets a new, empty one.
 
 No key? Point `NYLORUN_MODEL_URL` at any OpenAI-compatible server, such as a model on your own computer,
 and use `--model custom/<model>`.
 
 ## Write an agent
 
-An agent needs one file, `AGENT.md`:
+A task is an agent folder. It needs one file, `AGENT.md`:
 
 <!-- doc-test: folder reviewer AGENT.md -->
 ```md
@@ -77,8 +104,8 @@ reviewer/
 
 ## Why Nylorun
 
-- **Isolated by default.** Every session runs in its own virtual machine, which reaches the sites you
-  list and nothing else.
+- **Isolated by default.** Every run gets its own virtual machine, which reaches the sites you
+  list and nothing else. It works on a copy, and your files change only when you say so.
 - **Your keys stay out of reach.** Keys come from `.env`. The agent's commands see a placeholder, and
   the real key is added only to requests to the hosts you name.
 - **Runs that survive.** Every step is saved before the next, so `nylorun serve` picks a session up
@@ -96,7 +123,7 @@ the same harness.
 
 | You want to | Use |
 | --- | --- |
-| Call an agent from your own program | [`nylorun serve`](./docs/run/local.md#an-http-api), an HTTP API on `127.0.0.1` |
+| Call it from your own program | [An HTTP API](./docs/run/tasks.md#an-http-api) on `127.0.0.1` |
 | Decide which tool calls need a person | [Approvals](./docs/run/local.md#approvals) |
 | Measure an agent on tasks | [`nylorun-harbor`](./integrations/harbor/README.md) |
 | Build a Runtime of your own | [The harness host contract](./harness/HOST_CONTRACT.md) |

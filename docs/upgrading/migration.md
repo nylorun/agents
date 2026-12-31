@@ -2,6 +2,13 @@
 
 What to change when you upgrade past a release that removed something.
 
+## `nylorun serve` runs computers, tasks and runs
+
+From `nylorun` 0.48.0-beta, `nylorun serve` keeps everything in `~/.nylorun` and takes no project folder and
+no `--data`. Link a folder of a project with `nylorun tasks link <folder>`. Its HTTP API is new: a session is
+now a run of a task ([the requests](../run/tasks.md#an-http-api)). Sessions of earlier releases are not read.
+`nylorun run <folder> "<instruction>"` works as before.
+
 ## The server left this repository
 
 This repository no longer holds a server Runtime. Gone with it are the Docker Compose stack, Studio,
@@ -10,7 +17,7 @@ the commands that talked to a server (`up`, `down`, `start`, `apply`, `chat`, `s
 `sessions` and the rest). The versions already published stay on npm and ghcr.io, and get no more
 releases.
 
-- To run an agent yourself, use [`nylorun run` and `nylorun serve`](../run/local.md). They need no
+- To run an agent yourself, use [`nylorun`](../run/tasks.md). It needs no
   Docker and no installation.
 - To run agents for a team or in the cloud, use [Nylorun Managed Agents](https://docs.nylorun.com).
 - `@nylorun/runtime` now holds only `@nylorun/runtime/shared/*`, the code every Runtime runs.

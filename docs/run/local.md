@@ -1,6 +1,8 @@
-# Run on this computer
+# Run an agent folder once
 
-Run an agent folder on your own computer, with no Docker, no installation and no account.
+Run an agent folder on your own computer, with no Docker, no installation and no account. To give your
+own agent computers to work on, or to keep tasks and their runs, see
+[Computers, tasks and runs](./tasks.md).
 
 You need Node 24, a model provider's key, and a Mac with an Apple chip (macOS 14 or later) or Linux with KVM
 (`/dev/kvm`).
@@ -17,9 +19,10 @@ server Runtime, so the same folder behaves the same way there.
 
 ## The agent's computer
 
-Each session gets a small virtual machine, started from the `image` its
+Each run gets a small virtual machine, started from the `image` its
 [`environment.json`](../build/agent-manifests.md#environmentjson) names, or
-`ghcr.io/nylorun/computer-core:1` (a shell, Git, Python and Node) without one. The commands the
+`ghcr.io/nylorun/computer-core:1` (a shell, Git, Python and Node) without one. `base` is a short name for
+that image, and `swe` for `ghcr.io/nylorun/computer-browser:1`, which adds a browser. The commands the
 model runs see that machine, never yours:
 
 - `/workspace` is a new, empty folder of your computer, or the one `--workspace` names. It is the
@@ -71,47 +74,9 @@ test their input with `when`, such as `"when": { "amount": { "gt": 100 } }`. The
 matches a call decides: `deny` never runs it, `ask` waits for a person and `allow` runs it. A session keeps the rules
 its folder had when it began.
 
-Under `nylorun serve`, a person answers a waiting call. `nylorun run` has nobody to ask, so it refuses
+In the Nylorun app, a person answers a waiting call. `nylorun run` has nobody to ask, so it refuses
 a call that matches an `ask` rule, or runs it with `--allow-destructive`. A server Runtime doesn't read
 `tool-policy.json`: its rules are the Tenant's.
-
-## An HTTP API
-
-`nylorun serve` runs every agent of a project folder (the folder itself, or those in `agents/`)
-behind an API on `127.0.0.1`. It prints one JSON line when it is ready:
-
-```json
-{ "ready": true, "port": 49210, "key": "..." }
-```
-
-Every request carries the key as `Authorization: Bearer <key>`. Set `NYLORUN_SERVE_KEY` to choose it.
-
-| Request | What it does |
-| --- | --- |
-| `GET /v1/agents` | The project's agents with their `rules` and `version`, or what is wrong with each. `?folder=<path>` asks about one folder |
-| `POST /v1/sessions` | Starts a session: `agent` or `folder`, `message`, and optionally `model`, `workspace`, `ports`, `repositories` |
-| `GET /v1/sessions`, `GET /v1/sessions/{id}` | Sessions, with their `status` (`running`, `waiting`, `idle`, `failed`), `repositories`, open approvals (`asks`) and last `answer` |
-| `GET /v1/sessions/{id}/events` | Every event, then each new one, as server-sent events. `?after=<n>` starts later |
-| `POST /v1/sessions/{id}/messages` | Sends `message`; one sent during a turn joins it at its next step |
-| `POST /v1/sessions/{id}/answers` | Answers a waiting rule: `id` (its `effectId`) and `approved`. With `always`, an approved tool also runs from now on, by a rule added to the agent's `tool-policy.json`; not for a call that a rule asks about |
-| `POST /v1/sessions/{id}/cancel` | Stops the turn |
-| `GET /v1/sessions/{id}/files/{file}` | A file the agent shared, by its `artifactId` |
-| `DELETE /v1/sessions/{id}` | Deletes the session, its computer and its own workspace |
-| `GET /v1/computers/images` | Cached computer images (`images`) and background prefetch states (`prefetches`) |
-| `POST /v1/computers/prefetch` | Downloads `{ image }` into the local cache if missing (`200` when cached, `202` when downloading) |
-| `DELETE /v1/computers/images` | Removes cached computer images that are not in use and prunes unused layers |
-
-`environment.json` and `POST /v1/sessions` both accept optional `repositories` (up to 10
-`{ type: "git_repository", url, ref?, path? }` entries). When network access is `limited`,
-repository hosts are allowed automatically, and `GITHUB_TOKEN` is forwarded to `github.com` when
-present.
-
-An agent's `version` changes with anything it runs: its instructions, plugins, skills, schemas or computer.
-A session has the version it began with.
-
-Sessions are kept in `~/.nylorun/local`. A session whose turn was open when the process stopped goes
-on from its last saved step. A tool call it was in the middle of is reported to the model as
-interrupted, not run again.
 
 ## Evaluate an agent
 
@@ -125,12 +90,17 @@ interrupted, not run again.
 | Setting | Default | What it is |
 | --- | --- | --- |
 | `defaultImage` | `ghcr.io/nylorun/computer-core:1` | The image of an agent that names none |
-| `cpus`, `memory` | `2`, `2GiB` | The size of a computer that names none |
+| `cpus`, `memory` | `2`, `4GiB` | The size of a computer that names none |
+| `computersAtOnce` | By memory: 3 with 16 GB | Computers that run at once. The others wait in a queue |
+| `idleStopMs` | 1 minute | When an unused computer stops. Its files stay, and the next command starts it again |
+| `agentIdleStopMs` | 10 minutes | The same for a run your own agent does, which thinks between commands |
+| `keepDays` | `7` | Days until the computer of an ended run is deleted. Its result, files and changes stay |
+| `freeBytes` | 5 GiB | With less free space than this, new computers wait |
+| `defaultModel` | | The model of an agent that names none |
 | `startTimeoutMs` | 30 minutes | How long starting a computer may take, its image download included |
 | `setupTimeoutMs` | 10 minutes | How long `setup` may take |
-| `idleStopMs` | 15 minutes | When an unused computer stops. Its disk stays, and the next turn starts it again |
-| `maxRuns` | `8` | Turns that run at once |
-| `fileBytes` | 100 MiB | The largest file a session keeps |
+| `maxRuns` | `8` | Turns of Nylorun's own agent that run at once |
+| `fileBytes` | 100 MiB | The largest file a run keeps |
 
 ## What it leaves out
 
