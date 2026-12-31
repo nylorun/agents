@@ -204,6 +204,9 @@ describe.skipIf(!process.env.NYLORUN_LOG_PROGRAM)("computers, tasks and runs", (
   it("makes a computer for a person, and copies files both ways", async () => {
     const { client, exec } = await open();
     expect(await client.createComputer({ name: "scratch", by: "You", environment: { image: "base", network: { access: "open" } } })).toMatchObject({ name: "scratch", idleStop: 60, environment: { image: "ghcr.io/nylorun/computer-core:1" } });
+    // The person's own agent thinks between its commands, so its computer waits longer.
+    expect(await client.createComputer({ name: "theirs", by: "Codex" })).toMatchObject({ idleStop: 600 });
+    await client.deleteComputer("theirs");
     expect((await client.createComputer({})).name).toBe("computer-1");
     await expect(client.createComputer({ name: "scratch" })).rejects.toMatchObject({ status: 409 });
     await expect(client.createComputer({ name: "12" })).rejects.toMatchObject({ status: 400 });

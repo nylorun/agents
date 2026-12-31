@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadAgent } from "../src/agent.js";
@@ -70,6 +70,26 @@ describe("a computer that can't run virtual machines", () => {
     );
     await expect(computer.readFile("a")).rejects.toThrow("No virtual machines here");
     expect(loaded).toBe(false);
+  });
+});
+
+describe("a computer's folder", () => {
+  it("is given by its real path, since a virtual machine refuses one that goes through a link", async () => {
+    const real = folderOf({ "work/a.txt": "a" });
+    const link = join(folderOf({}), "moved");
+    symlinkSync(real, link);
+    let bound: string | undefined;
+    const builder: unknown = new Proxy({}, {
+      get: (_, step) => {
+        if (step === "volume") return (_at: string, volume: (each: object) => void) => (volume({ bind: (path: string) => (bound = path) }), builder);
+        if (step === "createWithProgress") return () => Promise.reject(new Error("enough"));
+        return () => builder;
+      },
+    });
+    const load = async () => ({ Sandbox: { builder: () => builder } }) as never;
+    const computer = openComputer(load, { name: "x", environment: {}, folder: join(link, "work"), ports: [], known: false, keys: {}, settings: readSettings(folderOf({})), report: () => undefined }, () => undefined);
+    await expect(computer.readFile("a.txt")).rejects.toThrow("enough");
+    expect(bound).toBe(join(realpathSync(real), "work"));
   });
 });
 
