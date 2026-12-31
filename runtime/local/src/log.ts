@@ -223,11 +223,13 @@ export class SessionLog {
     return write;
   }
 
-  /** Every event from `from`, then each new one, until the reader stops. The state holds each before the reader gets it. */
+  /** Every event from `from`, then each new one, until the reader stops or the session is deleted. The state holds each before the reader gets it. */
   async *follow(from: number, signal?: AbortSignal): AsyncGenerator<{ seq: number; event: LogEvent }> {
     const session = await this.stream.readSession({ start: { from: { seqNum: from }, clamp: true } });
     signal?.addEventListener("abort", () => void session.cancel().catch(() => undefined), { once: true });
-    for await (const { seqNum, body } of session) {
+    for await (const { seqNum, body, headers } of session) {
+      // The log's own mark at the end of a stream that was deleted: a header without a name.
+      if (headers?.some(([name]) => name === "")) return;
       const event = await this.#parse(body);
       // The record can come before the append that wrote it has answered and been folded.
       if (seqNum >= this.#next) await this.#writes;
