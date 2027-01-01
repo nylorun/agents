@@ -1275,40 +1275,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "darling"
-version = "0.21.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cdf337090841a411e2a7f3deb9187445851f91b309c0c0a29e05f74a00a48c0"
-dependencies = [
- "darling_core",
- "darling_macro",
-]
-
-[[package]]
-name = "darling_core"
-version = "0.21.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1247195ecd7e3c85f83c8d2a366e4210d588e802133e1e355180a9870b517ea4"
-dependencies = [
- "fnv",
- "ident_case",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "darling_macro"
-version = "0.21.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d38308df82d1080de0afee5d069fa14b0326a88c14f15c5ccda35b4a6c414c81"
-dependencies = [
- "darling_core",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "dashmap"
 version = "6.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1423,27 +1389,6 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
-
-[[package]]
-name = "enumset"
-version = "1.1.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e6bd2d7c76d078cd7a460fa169f778c42c026fe16d90e37d7a45d37181bdce5"
-dependencies = [
- "enumset_derive",
-]
-
-[[package]]
-name = "enumset_derive"
-version = "0.15.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f60587c2044cabd91c4d4c73e3912e9f1ea7d76905f31c7eec51869305dae044"
-dependencies = [
- "darling",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
 
 [[package]]
 name = "equivalent"
@@ -2192,12 +2137,6 @@ dependencies = [
  "zerotrie",
  "zerovec",
 ]
-
-[[package]]
-name = "ident_case"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 
 [[package]]
 name = "idna"
@@ -3561,9 +3500,9 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "s2-api"
-version = "0.58.1"
+version = "0.59.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40d9937387e1d1cd35f2d08cb82157a7c4d1f3537ac0893e8ef9116fcb073a5d"
+checksum = "f60ece55d1989acfd7fd7f30d8d54d3b4e9bed06c399976a33a728c708802977"
 dependencies = [
  "axum",
  "base64ct",
@@ -3572,7 +3511,6 @@ dependencies = [
  "futures-core",
  "futures-util",
  "http",
- "itertools",
  "jiff",
  "mime",
  "prost",
@@ -3581,21 +3519,21 @@ dependencies = [
  "serde_json",
  "strum",
  "thiserror 2.0.24",
+ "tokio",
  "tokio-util",
  "zstd 0.14.6",
 ]
 
 [[package]]
 name = "s2-common"
-version = "0.58.1"
+version = "0.59.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5bbfaa9387e2429f884bc61c4ed15382101cd12fabcaf144dfe500e7778f6707"
+checksum = "5357061831f555b4f6edb18ae9ac04b308a7509c33cabfbf7af64a7fecb4ee94"
 dependencies = [
  "axum",
  "base64ct",
  "bytes",
  "clap",
- "enumset",
  "http",
  "jiff",
  "secrecy",
@@ -3607,9 +3545,9 @@ dependencies = [
 
 [[package]]
 name = "s2-lite"
-version = "0.60.1"
+version = "0.62.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a413c81f6e41a4e50eb05eb2704fb2fa1eba9eab3dc5e9912d8fb9446d24d4b9"
+checksum = "82d6d808444ad10adbb9b0ae0218b4b77e26cd37cca0650823ac5c7606d8aad5"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -3630,7 +3568,6 @@ dependencies = [
  "humantime",
  "include_dir",
  "indexmap",
- "itertools",
  "jiff",
  "parking_lot 0.12.5",
  "parquet",
@@ -3659,9 +3596,9 @@ dependencies = [
 
 [[package]]
 name = "s2-resource-spec"
-version = "0.60.1"
+version = "0.62.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d6c6028bf9941e33735bbea748ae3a64741f645873f4dc2975f70b92524fb91"
+checksum = "91f51e65bed7fbdb3585f16d442a4e035c10a49832170e805f26ee1c1c90fb28"
 dependencies = [
  "humantime",
  "s2-common",
@@ -3672,9 +3609,9 @@ dependencies = [
 
 [[package]]
 name = "s2-storage"
-version = "0.60.1"
+version = "0.62.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d8bef60443c59d7bd10fc3608bfe32c4c346bece566c044ceac7ee2bb435db8"
+checksum = "a33806d194785663b9249214680a0e85820d50c740b6fde2cc87d818853bc80e"
 dependencies = [
  "aegis",
  "aes-gcm",
