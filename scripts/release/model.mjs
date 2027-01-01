@@ -186,11 +186,13 @@ export async function promoteCandidates(versions, registry, report = () => {}) {
       report(`${names[index]}@${versions[names[index]]}: on latest`);
   });
   const untagged = settleTags(results);
+  const npmSaid = results.find(({ reason }) => reason?.npmSaid)?.reason.npmSaid;
   if (untagged.length)
     throw new Error(
       `The latest tag of ${untagged.length} package(s) could not be moved. Renew the release ` +
         `environment's NPM_LATEST_TOKEN and run Promote to latest again, or have an npm ` +
-        `administrator run, after npm login:\n  ${untagged.join(" && ")}`,
+        `administrator run, after npm login:\n  ${untagged.join(" && ")}` +
+        (npmSaid ? `\nnpm said: ${npmSaid}` : ""),
     );
 }
 
