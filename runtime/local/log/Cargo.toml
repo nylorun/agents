@@ -10,7 +10,7 @@ description = "The event log of Nylorun's local Runtime: s2-lite on a folder, be
 axum = "0.8"
 bytesize = "2"
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
-s2-lite = "=0.60.1"
+s2-lite = "=0.62.0"
 slatedb = "0.18"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt-multi-thread", "sync"] }
 
