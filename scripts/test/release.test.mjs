@@ -200,6 +200,7 @@ test("Promote to latest tries every tag and names one command for the ones it ca
       const scoped = name === "nylorun" ? name : `@nylorun/${name}`;
       throw Object.assign(new Error(`${name} tag differs`), {
         distTagCommand: `npm dist-tag add ${scoped}@${version} ${channel}`,
+        npmSaid: "npm error code E401\nnpm error Unable to authenticate",
       });
     },
   };
@@ -209,6 +210,8 @@ test("Promote to latest tries every tag and names one command for the ones it ca
     (error) => {
       assert.match(error.message, /latest tag of 3 package\(s\) could not be moved/);
       assert.match(error.message, /NPM_LATEST_TOKEN/);
+      // What npm answered, once: an expired token and one without access need different repairs.
+      assert.equal(error.message.match(/Unable to authenticate/g)?.length, 1);
       assert.ok(
         error.message.includes(
           "npm dist-tag add @nylorun/core@0.2.0-beta latest && " +

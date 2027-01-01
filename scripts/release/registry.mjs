@@ -142,6 +142,7 @@ export const registry = {
     );
   },
   async ensureTag(name, version, channel, { sleep: pause = sleep } = {}) {
+    let npmSaid;
     for (let attempt = 0; attempt < 10; attempt++) {
       const tags = (await document(name))?.["dist-tags"] ?? {};
       if (tags[channel] === version) return;
@@ -160,7 +161,8 @@ export const registry = {
             { capture: true },
           );
           continue;
-        } catch {
+        } catch (error) {
+          npmSaid = error.stderr?.trim() || error.message;
           // Keep polling; publish --tag may still be propagating, or an admin
           // token may be required for standalone tag edits.
         }
@@ -172,7 +174,7 @@ export const registry = {
       new Error(
         `Published ${name}@${version}, but its ${channel} tag differs. An npm administrator must run: ${command}`,
       ),
-      { distTagCommand: command },
+      { distTagCommand: command, npmSaid },
     );
   },
 };
